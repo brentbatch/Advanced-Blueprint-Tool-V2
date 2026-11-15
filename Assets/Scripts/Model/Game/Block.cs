@@ -39,7 +39,8 @@ namespace Assets.Scripts.Model.Game
                 subMeshGameObject.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 subMeshGameObject.GetComponent<Renderer>().receiveShadows = false;
             }
-            subMeshGameObject.GetComponent<MeshRenderer>().material.SetFloat("_Tiling", 1f / blockData.Tiling);
+            int tiling = Mathf.Max(1, blockData.Tiling);
+            subMeshGameObject.GetComponent<MeshRenderer>().material.SetFloat("_Tiling", 1f / tiling);
             return gameObject;
         }
 
@@ -49,7 +50,14 @@ namespace Assets.Scripts.Model.Game
             if (this.TextureInfoList == null)
                 LoadTextures();
 
-            var material = gameObject.GetComponentInChildren<MeshRenderer>().material;
+            if (TextureInfoList == null || TextureInfoList.Count == 0 || TextureLoader.Instance == null)
+                return;
+
+            MeshRenderer meshRenderer = gameObject.GetComponentInChildren<MeshRenderer>();
+            if (meshRenderer == null)
+                return;
+
+            var material = meshRenderer.material;
 
             var texInfo = TextureInfoList[0];
             if (!string.IsNullOrWhiteSpace(texInfo.diffuse))
@@ -107,6 +115,7 @@ namespace Assets.Scripts.Model.Game
             catch (Exception e)
             {
                 Debug.LogException(new Exception($"\nAn error occurred when loading data for block {translation?.Title}", e));
+                TextureInfoList = new List<TextureInfo>();
             }
         }
 

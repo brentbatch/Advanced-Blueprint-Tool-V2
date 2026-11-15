@@ -31,7 +31,7 @@ namespace Assets.Scripts.Resolver
         private readonly Regex challengeDataRegex = new Regex(@"^\$challenge_data", RegexOptions.IgnoreCase);
 
         private readonly UpgradeResolver upgradeResolver;
-        private readonly Dictionary<string, string> workshopModUuidPaths = new Dictionary<string, string>();
+        private readonly Dictionary<string, string> workshopModUuidPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private string steamInstallationPath;
 
@@ -87,6 +87,21 @@ namespace Assets.Scripts.Resolver
                 .Replace('\\', Path.DirectorySeparatorChar)
                 .Replace('/', Path.DirectorySeparatorChar);
 
+            if (contentDataUuidRegex.IsMatch(path))
+            {
+                Match uuidMatch = contentDataUuidRegex.Match(path);
+                string workshopModUuid = uuidMatch.Groups[2].Value;
+
+                if (workshopModUuidPaths.TryGetValue(workshopModUuid, out string workshopModPath))
+                {
+                    return path.Replace(contentDataUuidRegex, workshopModPath);
+                }
+                else
+                {
+                    throw new InvalidDataException($"{path} is invalid");
+                }
+            }
+
             if (dataRegex.IsMatch(path) || modDataRegex.IsMatch(path) || contentDataRegex.IsMatch(path))
             {
                 if (parentPath == null)
@@ -95,21 +110,6 @@ namespace Assets.Scripts.Resolver
                     .Replace(dataRegex, parentPath)
                     .Replace(modDataRegex, parentPath)
                     .Replace(contentDataRegex, parentPath);
-            }
-        
-            if (contentDataUuidRegex.IsMatch(path))
-            {
-                MatchCollection matchCollection = contentDataRegex.Matches(path);
-                Match uuidMatch = matchCollection[1];
-
-                if (workshopModUuidPaths.TryGetValue(uuidMatch.Value, out string workshopModPath))
-                {
-                    return path.Replace(contentDataUuidRegex, workshopModPath);
-                }
-                else
-                {
-                    throw new InvalidDataException($"{path} is invalid");
-                }
             }
 
 
@@ -170,7 +170,8 @@ namespace Assets.Scripts.Resolver
             try
             {
                 // find steam folder
-                steamInstallationPath = Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Valve\Steam", "SteamPath", "").ToString().Replace('/', Path.DirectorySeparatorChar);
+                steamInstallationPath = (Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Valve\Steam", "SteamPath", "") as string ?? "")
+                    .Replace('/', Path.DirectorySeparatorChar);
 
                 if (string.IsNullOrEmpty(steamInstallationPath))
                 {

@@ -77,7 +77,16 @@ namespace Assets.Scripts.Model.Game
         }
         internal static Shape CreateBlank(Data.Joint joint)
         {
-            throw new NotImplementedException($"Could not find part/block for {joint.ShapeId}");
+            Debug.LogWarning($"Could not find part/block for joint {joint.ShapeId}. Using a placeholder block.");
+            Data.BlockData blockData = new Data.BlockData()
+            {
+                Uuid = joint.ShapeId,
+                Dif = "$GAME_DATA/Textures/error.tga",
+                Color = "df7000",
+                Density = 250,
+                Tiling = 1
+            };
+            return new Block(blockData);
         }
 
         public abstract GameObject Instantiate(Transform parent);

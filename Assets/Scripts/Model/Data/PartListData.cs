@@ -199,13 +199,13 @@ namespace Assets.Scripts.Model.Data
     public class Ratings
     {
         [JsonProperty("density")]
-        public int Density { get; set; }
+        public double? Density { get; set; }
 
         [JsonProperty("durability")]
         public int Durability { get; set; }
 
         [JsonProperty("friction")]
-        public int Friction { get; set; }
+        public double? Friction { get; set; }
 
         [JsonProperty("buoyancy")]
         public int Buoyancy { get; set; }
@@ -215,7 +215,7 @@ namespace Assets.Scripts.Model.Data
     public class Data
     {
         [JsonProperty("destructionLevel")]
-        public int DestructionLevel { get; set; }
+        public double? DestructionLevel { get; set; }
 
         [JsonProperty("destructionRadius")]
         public double DestructionRadius { get; set; }
@@ -674,7 +674,7 @@ namespace Assets.Scripts.Model.Data
         public string Pose2 { get; set; }
 
         [JsonProperty("minViewSize")]
-        public int? MinViewSize { get; set; }
+        public double? MinViewSize { get; set; }
 
         [JsonProperty("subMeshMap")]
         public Dictionary<string, SubMesh> SubMeshMap { get; set; }

@@ -34,6 +34,7 @@ namespace Assets.Scripts.Unity.UI
         
 
         public static readonly Dictionary<string, BlueprintContext> LoadedBlueprints = new Dictionary<string, BlueprintContext>();
+        private readonly List<FileSystemWatcher> fileWatchers = new List<FileSystemWatcher>();
 
         private void Start()
         {
@@ -74,13 +75,25 @@ namespace Assets.Scripts.Unity.UI
             // file watcher:
             foreach (string path in paths)
             {
-                using var watcher = new FileSystemWatcher(path);
+                var watcher = new FileSystemWatcher(path);
                 watcher.NotifyFilter = NotifyFilters.Size;
                 watcher.IncludeSubdirectories = true;
                 watcher.EnableRaisingEvents = true;
 
                 watcher.Changed += OnChanged;
+                fileWatchers.Add(watcher);
             }
+        }
+
+        private void OnDestroy()
+        {
+            foreach (FileSystemWatcher watcher in fileWatchers)
+            {
+                watcher.EnableRaisingEvents = false;
+                watcher.Dispose();
+            }
+
+            fileWatchers.Clear();
         }
         
         private void OnChanged(object sender, FileSystemEventArgs e)// different thread
@@ -253,6 +266,12 @@ namespace Assets.Scripts.Unity.UI
             GameObject rootGameObject = null;
             try
             {
+                if (SelectedBlueprintButton?.BlueprintContextReference == null)
+                {
+                    GameController.Instance.messageController.WarningMessage("Please select a blueprint first.");
+                    return;
+                }
+
                 if (BlueprintMenu.blueprintObject != null)
                 {
                     //clean up existing blueprintobject
@@ -262,6 +281,8 @@ namespace Assets.Scripts.Unity.UI
                 Debug.Log("trying to load bp");
 
                 BlueprintData blueprintData = SelectedBlueprintButton.BlueprintContextReference.LoadBlueprint();
+                if (blueprintData?.Bodies == null)
+                    throw new InvalidDataException("The blueprint does not contain a bodies collection.");
 
 
                 rootGameObject = Instantiate(GameController.Instance.Blueprint);

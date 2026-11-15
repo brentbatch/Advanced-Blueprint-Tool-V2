@@ -7,6 +7,93 @@ using System.Threading.Tasks;
 
 namespace Assets.Scripts.Model.Data
 {
+    /// <summary>
+    /// Scrap Mechanic stores some blueprint flags as 0/1 values while other
+    /// files use JSON booleans. Accept both representations when reading.
+    /// </summary>
+    public sealed class FlexibleBooleanConverter : JsonConverter
+    {
+        public override bool CanConvert(Type objectType)
+        {
+            return objectType == typeof(bool) || objectType == typeof(bool?);
+        }
+
+        public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
+        {
+            if (reader.TokenType == JsonToken.Null)
+                return objectType == typeof(bool?) ? null : false;
+
+            if (reader.TokenType == JsonToken.Boolean)
+                return (bool)reader.Value;
+
+            if (reader.TokenType == JsonToken.Integer || reader.TokenType == JsonToken.Float)
+                return Convert.ToDouble(reader.Value) != 0;
+
+            if (reader.TokenType == JsonToken.String)
+            {
+                string value = (string)reader.Value;
+                if (bool.TryParse(value, out bool booleanValue))
+                    return booleanValue;
+                if (long.TryParse(value, out long integerValue))
+                    return integerValue != 0;
+            }
+
+            throw new JsonSerializationException($"Cannot convert token {reader.TokenType} to boolean.");
+        }
+
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+        {
+            if (value == null)
+            {
+                writer.WriteNull();
+                return;
+            }
+
+            writer.WriteValue((bool)value ? 1 : 0);
+        }
+    }
+
+    public sealed class FlexibleControllerJointsConverter : JsonConverter
+    {
+        public override bool CanConvert(Type objectType)
+        {
+            return objectType == typeof(List<ControllerJoint>);
+        }
+
+        public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
+        {
+            if (reader.TokenType == JsonToken.Null)
+                return null;
+
+            if (reader.TokenType == JsonToken.StartArray)
+                return serializer.Deserialize<List<ControllerJoint>>(reader);
+
+            if (reader.TokenType == JsonToken.Integer || reader.TokenType == JsonToken.Float)
+            {
+                return new List<ControllerJoint>
+                {
+                    new ControllerJoint { Id = Convert.ToInt32(reader.Value) }
+                };
+            }
+
+            throw new JsonSerializationException($"Cannot convert token {reader.TokenType} to controller joints.");
+        }
+
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+        {
+            if (value == null)
+            {
+                writer.WriteNull();
+                return;
+            }
+
+            writer.WriteStartArray();
+            foreach (ControllerJoint joint in (IEnumerable<ControllerJoint>)value)
+                serializer.Serialize(writer, joint);
+            writer.WriteEndArray();
+        }
+    }
+
     [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]
     public class BlueprintData
     {
@@ -114,10 +201,14 @@ namespace Assets.Scripts.Model.Data
         [JsonProperty("data")]
         public string Data { get; set; } // random shit im not parsing for scripted or nonscripted parts ¯\_(ツ)_/¯
 
+        [JsonProperty("gear")]
+        public int? Gear { get; set; }
+
         [JsonProperty("id")]
         public int Id { get; set; }
 
         [JsonProperty("joints")]
+        [JsonConverter(typeof(FlexibleControllerJointsConverter))]
         public List<ControllerJoint> Joints { get; set; }
 
         [JsonProperty("audioEnabled")]
@@ -181,7 +272,7 @@ namespace Assets.Scripts.Model.Data
         public int? Speed { get; set; } // joint (piston)
 
         [JsonProperty("level")]
-        public int? Level { get; set; } // thruster level
+        public double? Level { get; set; } // thruster level
     }
 
     [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]
@@ -262,7 +353,7 @@ namespace Assets.Scripts.Model.Data
     public class ControllerControllerFrame
     {
         [JsonProperty("setting")]
-        public int Setting { get; set; }
+        public double Setting { get; set; }
     }
     #endregion
 
@@ -274,6 +365,7 @@ namespace Assets.Scripts.Model.Data
         public int Id { get; set; }
 
         [JsonProperty("reverse")]
+        [JsonConverter(typeof(FlexibleBooleanConverter))]
         public bool Reverse { get; set; }
 
         [JsonProperty("frames")]

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEditor;
 using System.IO;
 using System.Collections;
 using Newtonsoft.Json;
@@ -103,6 +102,11 @@ namespace Assets.Scripts.Loaders
             string shapeSetFilePath = PathLookup.Transform(Path.Combine(basePath, "Objects/Database/shapesets.json"));
 
             var shapeSets = JsonConvert.DeserializeObject<ShapeSetListData>(File.ReadAllText(shapeSetFilePath));
+            if (shapeSets?.ShapeSetList == null)
+            {
+                Debug.LogWarning($"No shape sets found in {shapeSetFilePath}");
+                return;
+            }
 
             Parallel.ForEach(shapeSets.ShapeSetList,
                 partListPath =>
@@ -149,18 +153,35 @@ namespace Assets.Scripts.Loaders
 
         public static void LoadShapes(PartListData partListData, ModContext mod = null) // modUuid can be "vanilla"
         {
+            if (partListData == null)
+                return;
+
             if (partListData.PartList != null)
                 Parallel.ForEach(partListData.PartList, partData =>
                 {
-                    var part = new Part(partData, mod);
-                    loadedShapes.TryAdd(partData.Uuid, part);
+                    try
+                    {
+                        var part = new Part(partData, mod);
+                        loadedShapes.TryAdd(partData.Uuid, part);
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(new Exception($"\nCould not load part {partData?.Uuid}", e));
+                    }
                 });
 
             if (partListData.BlockList != null)
                 Parallel.ForEach(partListData.BlockList, blockData =>
                 {
-                    var block = new Block(blockData, mod);
-                    loadedShapes.TryAdd(blockData.Uuid, block);
+                    try
+                    {
+                        var block = new Block(blockData, mod);
+                        loadedShapes.TryAdd(blockData.Uuid, block);
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(new Exception($"\nCould not load block {blockData?.Uuid}", e));
+                    }
                 });
         }
 

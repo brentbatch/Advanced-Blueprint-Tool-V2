@@ -51,8 +51,17 @@ namespace Assets.Scripts.Model.Game
                 this.CalculateBounds();
 
             var collider = gameObject.GetComponent<BoxCollider>();
-            collider.size = this.bounds;
-            collider.center = this.bounds / 2;
+            collider.size = this.bounds == default ? Vector3.one : this.bounds;
+            collider.center = collider.size / 2f;
+
+            if (subMeshes == null || subMeshes.Length == 0)
+            {
+                GameObject fallback = UnityEngine.Object.Instantiate(GameController.Instance.Cube, gameObject.transform);
+                Vector3 fallbackBounds = this.bounds == default ? Vector3.one : this.bounds;
+                fallback.transform.localPosition = fallbackBounds / 2f;
+                fallback.transform.localScale = fallbackBounds;
+                return gameObject;
+            }
 
             for (int i = 0; i < subMeshes.Length; i++)
             {
@@ -105,6 +114,9 @@ namespace Assets.Scripts.Model.Game
             if (TextureInfoList == null)
                 LoadTextures();
 
+            if (TextureInfoList == null || TextureInfoList.Count == 0 || TextureLoader.Instance == null)
+                return;
+
             MeshRenderer[] meshRenderers = gameObject.GetComponentsInChildren<MeshRenderer>();
             for (int i = 0; i < subMeshes.Length && i < meshRenderers.Length; i++)
             {
@@ -156,6 +168,9 @@ namespace Assets.Scripts.Model.Game
                     this.materials = meshScene.Materials.Select(material => lod.SubMeshMap[material.Name]?.Material).ToArray();
                 }
 
+                if (this.materials == null || this.materials.Length == 0)
+                    this.materials = Enumerable.Repeat(string.Empty, this.subMeshes.Length).ToArray();
+
                 if (lod.Pose0 != null && false)
                 {
                     Scene pose0Scene = assimpImporter.ImportFile(PathResolver.ResolvePath(lod.Pose0, this.mod?.ModFolderPath));
@@ -175,6 +190,8 @@ namespace Assets.Scripts.Model.Game
             catch (Exception e)
             {
                 Debug.LogException(new Exception($"\nFailed loading model for part {partData.Uuid}", e));
+                this.subMeshes = Array.Empty<UnityEngine.Mesh>();
+                this.materials = Array.Empty<string>();
                 // use cuboid from prefab, stretch if bounds found in partdata
                 // use diffuse & normal from prefab
             }
@@ -239,7 +256,7 @@ namespace Assets.Scripts.Model.Game
             catch(Exception e)
             {
                 Debug.LogException(new Exception($"\nFailed loading textures for part {partData.Uuid}", e));
-
+                this.TextureInfoList = new List<TextureInfo>();
             }
         }
 
