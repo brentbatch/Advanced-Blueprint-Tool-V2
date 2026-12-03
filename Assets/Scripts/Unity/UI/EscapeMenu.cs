@@ -1,11 +1,7 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using Assets.Scripts.Unity.UI;
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
+using static Assets.Scripts.Unity.UI.BlueprintUi;
 
 namespace Assets.Scripts.Unity
 {
@@ -14,53 +10,102 @@ namespace Assets.Scripts.Unity
         internal const string UpstreamReleaseUrl = "https://github.com/brentbatch/Advanced-Blueprint-Tool-V2/releases/tag/v2.0.12";
 
         public Canvas canvas { get; private set; }
-        public TMP_Text versionText;
+        public bool IsOpen => root != null && root.gameObject.activeSelf;
+        internal Transform MenuRoot => root;
 
-        public void Awake()
+        private RectTransform root;
+        private GameObject pausePanel;
+        private SettingsMenu settings;
+
+        private void Awake()
         {
-            canvas = gameObject.GetComponent<Canvas>();
-            canvas.enabled = false;
+            canvas = GetComponent<Canvas>();
+            ConfigureOverlay(canvas, 100);
+            foreach (Transform legacy in transform)
+                legacy.gameObject.SetActive(false);
 
-            Transform menu = gameObject.transform.Find("Menu");
+            root = Rect(transform, "Pause Menu");
+            Fill(root);
+            Backdrop(root);
+            RectTransform frame = Frame(root, "Pause Frame", 450, 447);
+            pausePanel = frame.parent.gameObject;
+            HeaderStripe(frame);
 
-            Button backbtn = menu.Find("Back").GetComponent<Button>();
-            backbtn.onClick.AddListener(Toggle);
+            TMP_Text title = Label(frame, Application.productName, 27, Ink);
+            Place(title.rectTransform, Vector2.up, Vector2.one, 25, -79, -95, -25);
+            TMP_Text version = Label(frame, "v" + Application.version, 13, Muted);
+            version.alignment = TextAlignmentOptions.MidlineRight;
+            Place(version.rectTransform, Vector2.one, Vector2.one, -92, -78, -26, -26);
 
-            Button helpBtn = menu.Find("Help").GetComponent<Button>();
-            helpBtn.GetComponentInChildren<TMP_Text>().text = "BrentBatch | GitHub";
-            helpBtn.onClick.AddListener(Help);
+            AddPauseButton(frame, "继续编辑", Toggle, 97, 52, primary: true);
+            AddPauseButton(frame, "设置", Settings, 159, 50);
+            var author = AddPauseButton(frame, "原作者", Help, 219, 74);
+            TMP_Text label = author.GetComponentInChildren<TMP_Text>();
+            Place(label.rectTransform, Vector2.up, Vector2.one, 10, -44, -10, -4);
+            TMP_Text release = Label(author.transform, "BrentBatch · GitHub", 14, Muted);
+            release.alignment = TextAlignmentOptions.Center;
+            Place(release.rectTransform, Vector2.zero, Vector2.right, 10, 7, -10, 31);
+            var quit = AddPauseButton(frame, "退出工具", Quit, 304, 48);
+            quit.GetComponentInChildren<TMP_Text>().color = Danger;
+            Vector2 bottom = new Vector2(0.5f, 0f);
+            RectTransform key = Rect(frame, "Escape Shortcut");
+            Place(key, bottom, bottom, -59, 26, -28, 51);
+            AddKeyCap(key, "Esc");
+            TMP_Text hint = Label(frame, "返回编辑", 14, Ink);
+            Place(hint.rectTransform, bottom, bottom, -21, 23, 76, 54);
 
-            Button settingsBtn = menu.Find("Settings").GetComponent<Button>();
-            settingsBtn.onClick.AddListener(Settings);
-
-            Button quitBtn = menu.Find("Quit").GetComponent<Button>();
-            quitBtn.onClick.AddListener(Quit);
-
-            versionText.text = "v"+Application.version;
+            root.gameObject.SetActive(false);
         }
+
+        private static UnityEngine.UI.Button AddPauseButton(RectTransform frame, string caption,
+            System.Action click, float top, float height, bool primary = false)
+        {
+            var button = CreateButton(frame, caption, click, primary);
+            button.GetComponentInChildren<TMP_Text>().fontSize = 21;
+            Place((RectTransform)button.transform, Vector2.up, Vector2.one, 24, -top - height, -24, -top);
+            return button;
+        }
+
+        internal void AttachSettings(SettingsMenu settingsMenu) => settings = settingsMenu;
 
         public void Toggle()
         {
-            canvas.enabled = !canvas.enabled;
-            GameController.CursorFocusUI(canvas.enabled);
+            if (settings != null && settings.IsOpen)
+            {
+                BackToPause();
+                return;
+            }
+
+            bool open = !IsOpen;
+            root.gameObject.SetActive(open);
+            pausePanel.SetActive(true);
+            GameController.CursorFocusUI(open);
         }
 
-        public void Help()
-        {
-            Application.OpenURL(UpstreamReleaseUrl);
-        }
+        public void Help() => Application.OpenURL(UpstreamReleaseUrl);
 
         public void Settings()
         {
+            if (settings == null)
+                return;
 
+            pausePanel.SetActive(false);
+            settings.Open();
+        }
+
+        internal void BackToPause()
+        {
+            settings.Close();
+            pausePanel.SetActive(true);
         }
 
         public void Quit()
         {
-            Application.Quit();
-            #if UNITY_EDITOR
+#if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
-            #endif
+#else
+            Application.Quit();
+#endif
         }
     }
 }

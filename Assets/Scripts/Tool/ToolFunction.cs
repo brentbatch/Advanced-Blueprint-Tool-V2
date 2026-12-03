@@ -8,6 +8,7 @@ namespace Assets.Scripts.Tool
         public string title;
         public string description;
         public Sprite sprite;
+        public bool ActivateOnClick;
         public Action OnUpdate;
         public Action OnFixedUpdate;
         /// <summary>

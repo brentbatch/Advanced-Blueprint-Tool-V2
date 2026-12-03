@@ -1,292 +1,151 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Concurrent;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using Assets.Scripts.Context;
+using Assets.Scripts.CustomGizmos;
 using Assets.Scripts.Loaders;
+using Assets.Scripts.Localization;
 using Assets.Scripts.Model.BlueprintObject;
 using Assets.Scripts.Model.Data;
 using Assets.Scripts.Model.Game;
 using Assets.Scripts.Model.Unity;
-using Assets.Scripts.Resolver;
-using TMPro;
+using Assets.Scripts.Operations;
 using UnityEngine;
-using Button = UnityEngine.UI.Button;
 using Debug = UnityEngine.Debug;
 using Joint = Assets.Scripts.Model.Data.Joint;
+using static Assets.Scripts.Localization.EditorLanguage;
 
 namespace Assets.Scripts.Unity.UI
 {
-    public class BlueprintMenu : ThreadedMonoBehaviour
+    public class BlueprintMenu : MonoBehaviour
     {
-        [SerializeField] private Transform contentPanel;
-        [SerializeField] private SimpleObjectPool buttonObjectPool;
-        [SerializeField] private TMP_InputField titleField;
-        [SerializeField] private TMP_InputField descriptionField;
-        [SerializeField] private Button applyButton;
-
         public static BlueprintButton SelectedBlueprintButton;
         public static BlueprintScript blueprintObject;
-        
+        private BlueprintContext loadedBlueprintContext;
+        private BlueprintContext selectedContext;
+        private BlueprintLibraryView library;
 
-        public static readonly Dictionary<string, BlueprintContext> LoadedBlueprints = new Dictionary<string, BlueprintContext>();
-        private readonly List<FileSystemWatcher> fileWatchers = new List<FileSystemWatcher>();
+        private BlueprintContext Selected => selectedContext ?? SelectedBlueprintButton?.BlueprintContextReference;
+        internal bool IsOpen => library != null && library.IsOpen;
+        internal bool HasLoadedBlueprint => blueprintObject != null;
 
         private void Start()
         {
-            string[] paths = new string[] { Path.Combine(PathResolver.ScrapMechanicAppdataUserPath, "Blueprints"), PathResolver.WorkShopPath };
-            foreach (string path in paths)
+            foreach (Transform legacy in transform)
+                legacy.gameObject.SetActive(false);
+            BlueprintUi.ConfigureOverlay(GetComponent<Canvas>(), 10);
+            library = new BlueprintLibraryView(this, transform);
+        }
+
+        private void OnDestroy() => library?.Dispose();
+
+        internal void ToggleLibrary()
+        {
+            if (IsOpen)
+                CloseLibrary();
+            else
             {
-                _ = LoadBlueprints(path);
-            }
-            
-            // UI button events:
-            titleField.onValueChanged.AddListener(_ => applyButton.gameObject.SetActive(true));
-            descriptionField.onValueChanged.AddListener(_ => applyButton.gameObject.SetActive(true));
-
-            applyButton.onClick.AddListener(() =>
-            {
-                BlueprintContext blueprintContextReference = SelectedBlueprintButton.BlueprintContextReference;
-                DescriptionData descriptionData = blueprintContextReference.Description;
-                try
-                {
-                    descriptionData.Name = titleField.text;
-                    descriptionData.Description = descriptionField.text;
-                    blueprintContextReference.SaveDescription();
-
-                    BlueprintButton[] blueprintbuttons = Resources.FindObjectsOfTypeAll<Model.Unity.BlueprintButton>();
-                    blueprintbuttons.First(button => button.BlueprintContextReference == blueprintContextReference).Initialize();
-
-                    applyButton.gameObject.SetActive(false);
-                    GameController.Instance.messageController.WarningMessage(
-                        "Title and description changes have been saved.");
-                }
-                catch (Exception e)
-                {
-                    GameController.Instance.messageController.OkMessage(
-                        $"Could not save {blueprintContextReference.BlueprintFolderPath}/description.json\n{e.Message}");
-                }
-            });
-
-            // file watcher:
-            foreach (string path in paths)
-            {
-                var watcher = new FileSystemWatcher(path);
-                watcher.NotifyFilter = NotifyFilters.Size;
-                watcher.IncludeSubdirectories = true;
-                watcher.EnableRaisingEvents = true;
-
-                watcher.Changed += OnChanged;
-                fileWatchers.Add(watcher);
+                library.Open();
+                GameController.CursorFocusUI(true);
             }
         }
 
-        private void OnDestroy()
+        internal bool CloseLibrary()
         {
-            foreach (FileSystemWatcher watcher in fileWatchers)
-            {
-                watcher.EnableRaisingEvents = false;
-                watcher.Dispose();
-            }
-
-            fileWatchers.Clear();
+            if (!IsOpen)
+                return false;
+            library.Close();
+            GameController.CursorFocusUI(false);
+            return true;
         }
-        
-        private void OnChanged(object sender, FileSystemEventArgs e)// different thread
+
+        internal void SelectBlueprint(BlueprintContext context)
         {
+            SelectedBlueprintButton = null;
+            selectedContext = context;
+        }
+
+        public void SelectBlueprintButton(BlueprintButton button)
+        {
+            SelectedBlueprintButton = button;
+            selectedContext = button.BlueprintContextReference;
+        }
+
+        internal bool IsLoaded(BlueprintContext context) => blueprintObject != null && context != null &&
+            string.Equals(context.BlueprintFolderPath, loadedBlueprintContext?.BlueprintFolderPath, StringComparison.OrdinalIgnoreCase);
+
+        internal bool SaveInfo(string title, string description)
+        {
+            BlueprintContext context = Selected;
+            if (context?.Description == null)
+                return false;
+            string originalTitle = context.Description.Name;
+            string originalDescription = context.Description.Description;
             try
             {
-                string path = e.FullPath;
-                bool exists = Directory.Exists(path) || File.Exists(path);
-
-                if (exists)
-                {
-                    FileAttributes fileAttributes = File.GetAttributes(path);
-                    if ((fileAttributes & FileAttributes.Directory) != FileAttributes.Directory)
-                        path = Directory.GetParent(path)?.FullName;
-                    if (LoadedBlueprints.TryGetValue(path, out var blueprintCtx))
-                    {
-                        _ = RunMain(() =>
-                        {
-                            blueprintCtx.LoadDescription();
-                            blueprintCtx.LoadIcon();
-                            blueprintCtx.btn.Initialize();
-                            if (SelectedBlueprintButton == blueprintCtx.btn)
-                                SelectBlueprintButton(SelectedBlueprintButton);
-                        }).LogErrors();
-                    }
-                    else if (File.Exists($"{path}/blueprint.json"))
-                    {
-                        _ = RunMain(() =>
-                        {
-                            BlueprintContext bp = BlueprintContext.FromFolderPath(path);
-                            LoadedBlueprints.Add(path, bp);
-
-                            GameObject newButton = buttonObjectPool.GetObject();
-                            newButton.transform.SetParent(contentPanel);
-                            BlueprintButton blueprintButton = newButton.GetComponent<BlueprintButton>();
-                            blueprintButton.Setup(bp);
-                        }).LogErrors();
-                    }
-                }
-                else
-                {
-                    if (path.Contains('.')) // assume it's a file
-                        path = path.Substring(0, path.LastIndexOf(Path.DirectorySeparatorChar));
-                    if (LoadedBlueprints.TryGetValue(path, out var blueprintCtx))
-                    {
-                        _ = RunMain(() =>
-                        {
-                            if (SelectedBlueprintButton == blueprintCtx.btn)
-                            {
-                                titleField.text = string.Empty;
-                                descriptionField.text = string.Empty;
-                                applyButton.gameObject.SetActive(false);
-                            }
-                            Destroy(blueprintCtx.btn.gameObject);
-                            LoadedBlueprints.Remove(path);
-                        }).LogErrors();
-                    }
-                }
+                context.Description.Name = title;
+                context.Description.Description = description;
+                context.SaveDescription();
+                GameController.Instance.messageController.WarningMessage("蓝图资料已保存。");
+                return true;
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                Debug.LogException(ex);
+                context.Description.Name = originalTitle;
+                context.Description.Description = originalDescription;
+                GameController.Instance.messageController.WarningMessage("无法保存蓝图资料。");
+                Debug.LogException(error, this);
+                return false;
             }
-        }
-        
-
-        private async Task LoadBlueprints(string blueprintDirectory)
-        {
-            if (string.IsNullOrWhiteSpace(blueprintDirectory))
-            {
-                throw new ArgumentException($"'{nameof(blueprintDirectory)}' cannot be null or whitespace", nameof(blueprintDirectory));
-            }
-            var knownWriteDateTime = DateTime.MinValue;
-
-            int exceptions = 0;
-            while (true)
-            {
-                try
-                {
-                    var lastWriteDateTime = Directory.GetLastWriteTime(blueprintDirectory);
-
-                    if (knownWriteDateTime < lastWriteDateTime)
-                    {
-                        knownWriteDateTime = lastWriteDateTime;
-
-                        foreach (string bpDir in Directory.GetDirectories(blueprintDirectory))
-                        {
-                            if (!LoadedBlueprints.ContainsKey(bpDir) && Directory.Exists(bpDir) &&
-                                File.Exists($"{bpDir}/blueprint.json"))
-                            {
-                                BlueprintContext bp = BlueprintContext.FromFolderPath(bpDir);
-                                LoadedBlueprints.Add(bpDir, bp);
-
-                                GameObject newButton = buttonObjectPool.GetObject();
-                                newButton.transform.SetParent(contentPanel);
-                                BlueprintButton blueprintButton = newButton.GetComponent<BlueprintButton>();
-                                blueprintButton.Setup(bp);
-                            }
-                        }
-                    }
-                }
-                catch(Exception e)
-                {
-                    if (exceptions++ < 10)
-                        Debug.LogException(e);
-                }
-                finally
-                {
-                    await Task.Delay(2000);
-                }
-            }
-        }
-
-
-        
-
-
-        public void SelectBlueprintButton(BlueprintButton blueprintButton)
-        { 
-            Color color;
-            if (SelectedBlueprintButton != null)
-            {
-                color = SelectedBlueprintButton.button.image.color;
-                color.a = 40f / 255f;
-                SelectedBlueprintButton.button.image.color = color;
-            }
-            SelectedBlueprintButton = blueprintButton;
-
-            color = blueprintButton.button.image.color;
-            color.a = 100f / 255f;
-            blueprintButton.button.image.color = color;
-            DescriptionData descriptionData = blueprintButton.BlueprintContextReference.Description;
-
-            titleField.SetTextWithoutNotify(descriptionData.Name);
-            descriptionField.SetTextWithoutNotify(descriptionData.Description);
-            applyButton.gameObject.SetActive(false);
         }
 
         public void OpenBlueprintFilePath()
         {
-            if (SelectedBlueprintButton?.BlueprintContextReference?.BlueprintFolderPath == null)
-            {
-                GameController.Instance.messageController.WarningMessage($"Please select a blueprint before clicking 'open blueprint folder'");
+            BlueprintContext context = Selected;
+            if (context == null)
                 return;
+            try
+            {
+                Process.Start(new ProcessStartInfo(context.BlueprintFolderPath) { UseShellExecute = true });
             }
-
-            Process.Start(SelectedBlueprintButton.BlueprintContextReference.BlueprintFolderPath);
+            catch (Exception error)
+            {
+                GameController.Instance.messageController.WarningMessage("无法打开蓝图文件夹。");
+                Debug.LogException(error, this);
+            }
         }
+
         public void OpenBlueprintSteam()
         {
-            if (SelectedBlueprintButton?.BlueprintContextReference?.BlueprintFolderPath == null)
-            {
-                GameController.Instance.messageController.WarningMessage($"Please select a blueprint before clicking 'open steam page'");
-                return;
-            }
-
-            long id = SelectedBlueprintButton.BlueprintContextReference.Description.FileId;
-            if (id == 0)
-            {
-                GameController.Instance.messageController.WarningMessage($"Current selected blueprint doesn't have a steam page.");
-                return;
-            }
-            System.Diagnostics.Process.Start("steam://openurl/https://steamcommunity.com/sharedfiles/filedetails/?id="+id);
+            long id = Selected?.Description?.FileId ?? 0;
+            if (id != 0)
+                Application.OpenURL("https://steamcommunity.com/sharedfiles/filedetails/?id=" + id);
         }
-        /// <summary>
-        /// click event that should trigger when clicking the 'load' button
-        /// </summary>
+
         public void LoadSelectedBlueprint()
         {
             GameObject rootGameObject = null;
             try
             {
-                if (SelectedBlueprintButton?.BlueprintContextReference == null)
+                BlueprintContext context = Selected;
+                if (context == null)
                 {
-                    GameController.Instance.messageController.WarningMessage("Please select a blueprint first.");
+                    GameController.Instance.messageController.WarningMessage("请先选择一张蓝图。");
                     return;
-                }
-
-                if (BlueprintMenu.blueprintObject != null)
-                {
-                    //clean up existing blueprintobject
-                    Destroy(BlueprintMenu.blueprintObject.gameObject);
                 }
 
                 Debug.Log("trying to load bp");
 
-                BlueprintData blueprintData = SelectedBlueprintButton.BlueprintContextReference.LoadBlueprint();
+                BlueprintData blueprintData = context.LoadBlueprint();
                 if (blueprintData?.Bodies == null)
                     throw new InvalidDataException("The blueprint does not contain a bodies collection.");
 
 
                 rootGameObject = Instantiate(GameController.Instance.Blueprint);
                 BlueprintScript blueprintScript = rootGameObject.GetComponent<BlueprintScript>();
+                blueprintScript.SourceBlueprint = blueprintData;
 
                 int shapeIdx = 0;
 
@@ -294,6 +153,7 @@ namespace Assets.Scripts.Unity.UI
                 {
                     GameObject bodyGameObject = Instantiate(GameController.Instance.Body, rootGameObject.transform);
                     BodyScript bodyScript = bodyGameObject.GetComponent<BodyScript>();
+                    bodyScript.SourceBody = body;
 
                     blueprintScript.Bodies.Add(bodyScript);
                     foreach (var child in body.Childs)
@@ -333,12 +193,22 @@ namespace Assets.Scripts.Unity.UI
                 }
                 #endregion
 
-                BlueprintMenu.blueprintObject = blueprintScript;
+                ColorPicker.Cancel();
+                GameController.Instance.EditorTools.Reset();
+                SelectionGizmo.Instance?.CancelSelection();
+                OperationInvoker.ClearOperations();
+                if (blueprintObject != null)
+                    Destroy(blueprintObject.gameObject);
+
+                blueprintObject = blueprintScript;
+                loadedBlueprintContext = context;
                 Debug.Log("successfully loaded bp");
+                CloseLibrary();
             }
             catch (Exception e)
             {
-                Debug.LogException(new Exception($"\nan error occurred while loading this blueprint.", e));
+                GameController.Instance.messageController.WarningMessage("这张蓝图无法载入。", 4f);
+                Debug.LogException(e, this);
                 if(rootGameObject != null)
                 {
                     Debug.Log("failed loading blueprint");
@@ -350,35 +220,112 @@ namespace Assets.Scripts.Unity.UI
         /// <summary>
         /// click event that saves the blueprint
         /// </summary>
-        public void SaveBlueprint()
+        public void SaveBlueprint() => SaveBlueprintTo(Selected);
+
+        internal void SaveLoadedBlueprint() => SaveBlueprintTo(loadedBlueprintContext);
+
+        internal void CheckSelectedBlueprint()
         {
-            MessageController messageController = GameController.Instance.messageController;
-            if (BlueprintMenu.blueprintObject == null)
+            BlueprintContext context = Selected;
+            if (context == null || IsLoaded(context))
             {
-                messageController.WarningMessage("Cannot save a creation that doesn't exist.\nLoad one first.",3);
+                CheckLoadedBlueprint();
                 return;
             }
 
-            //string blueprintDataStr = JsonConvert.SerializeObject(BlueprintLoader.blueprintObject.ToBlueprintData());
-            messageController.YesNoMessage("Are you sure you want to save your creation to this blueprint?", 
-                yesAction: () =>
+            var game = GameController.Instance;
+            UiText title = Format($"蓝图检查 · {BlueprintName(context, "所选蓝图")}");
+            try
+            {
+                game.EditorTools.ShowCheck(title, BlueprintCheck.Run(context.ReadBlueprintData()));
+            }
+            catch (Exception error)
+            {
+                game.EditorTools.ShowCheck(title,
+                    new[] { new BlueprintIssue("文件无法读取", "请检查 blueprint.json 是否存在且格式正确。") });
+                Debug.LogException(error, this);
+            }
+        }
+
+        internal void CheckLoadedBlueprint()
+        {
+            var game = GameController.Instance;
+            BlueprintScript creation = blueprintObject;
+            if (creation == null)
+            {
+                game.messageController.WarningMessage("请先载入一张蓝图。");
+                return;
+            }
+            try
+            {
+                game.EditorTools.ShowCheck("蓝图检查", BlueprintCheck.Run(creation.ToBlueprintData(), creation), creation);
+            }
+            catch (Exception error)
+            {
+                game.EditorTools.ShowCheck("蓝图检查", new[] { new BlueprintIssue("无法读取", "当前蓝图无法整理为保存数据。") });
+                Debug.LogException(error, this);
+            }
+        }
+
+        private void SaveBlueprintTo(BlueprintContext target)
+        {
+            var game = GameController.Instance;
+            MessageController messageController = game.messageController;
+            BlueprintScript creation = blueprintObject;
+            if (creation == null || target == null)
+            {
+                messageController.WarningMessage("请先加载蓝图并选定保存目标。", 3);
+                return;
+            }
+
+            BlueprintData snapshot;
+            List<BlueprintIssue> issues;
+            try
+            {
+                snapshot = creation.ToBlueprintData();
+                issues = BlueprintCheck.Run(snapshot, creation);
+            }
+            catch (Exception error)
+            {
+                messageController.WarningMessage("无法整理蓝图的保存数据。", 4);
+                Debug.LogException(error, this);
+                return;
+            }
+
+            void Save()
+            {
+                if (creation == null || creation != blueprintObject)
                 {
-                    try
-                    {
-                        SelectedBlueprintButton.BlueprintContextReference.Blueprint = BlueprintMenu.blueprintObject.ToBlueprintData();
-                        SelectedBlueprintButton.BlueprintContextReference.SaveBlueprint();
-                        messageController.WarningMessage("Creation successfully saved!");
-                    }
-                    catch(Exception e)
-                    {
-                        messageController.WarningMessage("Something went wrong while saving your creation to this blueprint!\nCheck the log for more information", 5);
-                        Debug.LogException(e, this);
-                    }
-                }, 
-                noAction: () =>
+                    messageController.WarningMessage("当前蓝图已切换，请重新保存。");
+                    return;
+                }
+                try
                 {
-                    messageController.WarningMessage("Creation not saved.",2);
-                });
+                    target.Blueprint = snapshot;
+                    target.SaveBlueprint();
+                    messageController.WarningMessage("蓝图已保存。");
+                }
+                catch (Exception error)
+                {
+                    messageController.WarningMessage("无法保存蓝图，请查看运行日志。", 5);
+                    Debug.LogException(error, this);
+                }
+            }
+
+            UiText name = BlueprintName(target, "当前蓝图");
+            if (issues.Count > 0)
+                game.EditorTools.ShowCheck(Format($"保存前检查 · {name}"), issues, creation, Save);
+            else
+                messageController.YesNoMessage(Format($"将修改保存到「{name}」？"), yesAction: Save,
+                    noAction: () => messageController.WarningMessage("已取消保存。", 2));
+        }
+
+        private static UiText BlueprintName(BlueprintContext context, UiText fallback)
+        {
+            if (context.DescriptionWasGenerated)
+                return "未命名蓝图";
+            string name = context.Description?.Name;
+            return string.IsNullOrWhiteSpace(name) ? fallback : Live(() => name);
         }
 
         /// <summary>
@@ -386,21 +333,46 @@ namespace Assets.Scripts.Unity.UI
         /// </summary>
         public void DeleteSelectedBlueprint()
         {
-            try
-            {
-                MessageController messageController = GameController.Instance.messageController;
-                GameObject.Destroy(SelectedBlueprintButton.gameObject);
-                LoadedBlueprints.Remove(SelectedBlueprintButton.BlueprintContextReference.BlueprintFolderPath);
-                SelectedBlueprintButton.BlueprintContextReference.Delete();
+            BlueprintContext context = Selected;
+            if (context == null)
+                return;
 
-                messageController.WarningMessage("Blueprint has been deleted.", 2f);
-            }
-            catch (Exception e)
-            {
-                Debug.LogException(e);
-            }
+            MessageController messages = GameController.Instance.messageController;
+            UiText name = BlueprintName(context, "选中的蓝图");
+            messages.YesNoMessage(Format($"删除「{name}」？"),
+                yesAction: () =>
+                {
+                    try
+                    {
+                        context.Delete();
+                        if (IsLoaded(context))
+                            loadedBlueprintContext = null;
+                        if (context == Selected)
+                            SelectBlueprint(null);
+                        library.Remove(context);
+                        messages.WarningMessage("蓝图已删除。");
+                    }
+                    catch (Exception error)
+                    {
+                        messages.WarningMessage("无法删除这张蓝图。");
+                        Debug.LogException(error, this);
+                    }
+                },
+                noAction: null);
         }
 
+        internal void ClearCreation()
+        {
+            if (blueprintObject == null)
+                return;
+            ColorPicker.Cancel();
+            GameController.Instance.EditorTools.Reset();
+            SelectionGizmo.Instance?.CancelSelection();
+            OperationInvoker.ClearOperations();
+            Destroy(blueprintObject.gameObject);
+            blueprintObject = null;
+            loadedBlueprintContext = null;
+        }
 
         // todo: move methods below to separate class
         private ChildScript CreateChildObject(Child child, GameObject parent)
@@ -411,6 +383,7 @@ namespace Assets.Scripts.Unity.UI
 
             ChildScript childScript = GameObject.AddComponent<ChildScript>();
             childScript.shape = shape;
+            childScript.SourceChild = child;
 
             childScript.Controller = child.Controller;
             childScript.SetColor(child.Color);
@@ -438,9 +411,10 @@ namespace Assets.Scripts.Unity.UI
             
             JointScript jointScript = gameObject.AddComponent<JointScript>();
             jointScript.shape = shape;
+            jointScript.SourceJoint = joint;
 
             jointScript.Id = joint.Id;
-            jointScript.Controller = joint.Controller; // todo: this is not gud
+            jointScript.Controller = joint.Controller;
 
             jointScript.SetColor(joint.Color);
 
@@ -515,7 +489,7 @@ namespace Assets.Scripts.Unity.UI
             {
                 JointScript jointScript = flatLiveJointsList[jointIndex];
 
-                if (jointData.ChildA == -1 || jointData.ChildA >= flatLiveChildList.Count)
+                if (jointData.ChildA < 0 || jointData.ChildA >= flatLiveChildList.Count)
                 {
                     if (jointScript.childA == null)
                     {
@@ -531,6 +505,7 @@ namespace Assets.Scripts.Unity.UI
                 else
                 {
                     ChildScript childScriptA = flatLiveChildList[jointData.ChildA];
+                    jointScript.childA = childScriptA;
                     if (childScriptA.connectedJoints == null)
                         childScriptA.connectedJoints = new List<JointScript>();
 
@@ -541,7 +516,7 @@ namespace Assets.Scripts.Unity.UI
                     }
                 }
 
-                if (jointData.ChildB == -1 || jointData.ChildB >= flatLiveChildList.Count)
+                if (jointData.ChildB < 0 || jointData.ChildB >= flatLiveChildList.Count)
                 {
                     if (jointScript.childB == null)
                     {
@@ -556,6 +531,7 @@ namespace Assets.Scripts.Unity.UI
                 else
                 {
                     ChildScript childScriptB = flatLiveChildList[jointData.ChildB];
+                    jointScript.childB = childScriptB;
                     if (childScriptB.connectedJoints == null)
                         childScriptB.connectedJoints = new List<JointScript>();
 

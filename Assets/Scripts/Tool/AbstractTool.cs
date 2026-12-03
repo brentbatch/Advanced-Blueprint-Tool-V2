@@ -1,26 +1,22 @@
 ﻿using Assets.Scripts.Unity;
-using System;
-using System.Collections;
 using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
-using UnityEngine.Events;
 
 namespace Assets.Scripts.Tool
 {
     public abstract class AbstractTool
     {
         protected static readonly PlayerController PlayerController = GameController.Instance.playerController;
-        protected static readonly TMP_Text TitleText = GameController.Instance.hotbarTitleText;
-        protected static readonly TMP_Text DescriptionText = GameController.Instance.hotbarDescriptionText;
 
         protected readonly string title;
         protected readonly string description;
+        public string DisplayName => title;
+        internal string DisplayDescription => description;
         public Sprite sprite;
 
         public List<ToolFunction> functions;
-        public ToolFunction selectedToolFunction;
-        public int SelectedToolIndex { get; private set; }
+        public int SelectedToolIndex { get; private set; } = -1;
+        public ToolFunction selectedToolFunction => SelectedToolIndex >= 0 ? functions[SelectedToolIndex] : null;
 
         protected Vector3 previousArrowsState;
         protected bool leftClickButtonState;
@@ -37,31 +33,13 @@ namespace Assets.Scripts.Tool
         {
             this.title = title;
             this.description = description;
-            DescriptionText.enabled = false;
-
-            this.SelectedToolIndex = 0;
         }
 
         public virtual void SelectToolFunction(int index)
         {
-            if (index >= 0 && index < functions.Count)
-            {
-                selectedToolFunction?.OnUnEquip?.Invoke();
-                selectedToolFunction = functions[index];
-                SelectedToolIndex = index;
-                ShowToolInfo();
-                selectedToolFunction.OnEquip?.Invoke();
-                if (DescriptionText.enabled)
-                {
-                    this.OnToolInfo(true);
-                }
-            }
-            else
-            {
-                selectedToolFunction?.OnUnEquip?.Invoke();
-                selectedToolFunction = null;
-                SelectedToolIndex = -1;
-            }
+            selectedToolFunction?.OnUnEquip?.Invoke();
+            SelectedToolIndex = index >= 0 && index < functions.Count ? index : -1;
+            selectedToolFunction?.OnEquip?.Invoke();
         }
 
         /// <summary>
@@ -72,24 +50,14 @@ namespace Assets.Scripts.Tool
 
         }
 
-        /// <summary>
-        /// default implementation: toolfunction.onEquip
-        /// </summary>
         public virtual void OnEquip()
         {
-            ShowToolInfo();
-            TitleText.enabled = true;
-            DescriptionText.enabled = false;
         }
+
         /// <summary>
-        /// default implementation: toolfunction.onUnEquip
+        /// Releases the tool's active function when leaving the group.
         /// </summary>
-        public virtual void OnUnEquip()
-        {
-            ShowToolInfo();
-            TitleText.enabled = true;
-            DescriptionText.enabled = false;
-        }
+        public virtual void OnUnEquip() => SelectToolFunction(-1);
         /// <summary>
         /// default implementation: toolfunction.onUpdate
         /// </summary>
@@ -225,25 +193,7 @@ namespace Assets.Scripts.Tool
                 selectedToolFunction?.OnFunctionInfo.Invoke(isKeyDown);
                 return;
             }
-            ShowToolInfo();
-            // toggle:
-            TitleText.enabled = !isKeyDown;
-            DescriptionText.enabled = isKeyDown;
-            //GameController.Instance.StartCoroutine(this.ResetToolInfo);
-        }
-
-        public virtual void ShowToolInfo()
-        {
-            string title = HotbarController.IsToolBarSelected ? this.title : selectedToolFunction?.title;
-            string description = HotbarController.IsToolBarSelected ? this.description : selectedToolFunction?.description;
-            TitleText.text = title;
-            DescriptionText.text = description;
-        }
-
-        IEnumerator ResetToolInfo()
-        {
-            yield return new WaitForSeconds(2f);
-            //DescriptionText.text = "";
+            GameController.Instance.hotbarController.SetHelpVisible(this, isKeyDown);
         }
     }
 }

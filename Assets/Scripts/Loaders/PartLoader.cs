@@ -27,7 +27,6 @@ namespace Assets.Scripts.Loaders
 
         public static readonly ConcurrentDictionary<string, Shape> loadedShapes = new ConcurrentDictionary<string, Shape>();
         public static readonly ConcurrentDictionary<string, ModContext> mods = new ConcurrentDictionary<string, ModContext>();
-        public static readonly ConcurrentDictionary<string, TranslationData> translations = new ConcurrentDictionary<string, TranslationData>();
 
         public void Awake()
         {
@@ -170,60 +169,66 @@ namespace Assets.Scripts.Loaders
                     }
                 });
 
-            if (partListData.BlockList != null)
-                Parallel.ForEach(partListData.BlockList, blockData =>
+            LoadBlocks(partListData.BlockList, mod, isWedge: false);
+            LoadBlocks(partListData.WedgeList, mod, isWedge: true);
+        }
+
+        private static void LoadBlocks(List<BlockData> blocks, ModContext mod, bool isWedge)
+        {
+            if (blocks == null)
+                return;
+
+            Parallel.ForEach(blocks, blockData =>
+            {
+                try
                 {
-                    try
-                    {
-                        var block = new Block(blockData, mod);
-                        loadedShapes.TryAdd(blockData.Uuid, block);
-                    }
-                    catch (Exception e)
-                    {
-                        Debug.LogException(new Exception($"\nCould not load block {blockData?.Uuid}", e));
-                    }
-                });
+                    var block = new Block(blockData, mod, isWedge);
+                    loadedShapes.TryAdd(blockData.Uuid, block);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(new Exception($"\nCould not load block {blockData?.Uuid}", e));
+                }
+            });
         }
 
         public static void LoadLanguageFiles(string languageFolderPath)
         {
-            try
+            foreach (string language in new[] { "Chinese", "English" })
             {
-                // Debug.Log($"Loading Language files {DateTime.Now:O}"); too much logging
-                languageFolderPath = Path.Combine(languageFolderPath, "English");
-                languageFolderPath = PathLookup.Transform(languageFolderPath);
-                if (!Directory.Exists(languageFolderPath))
-                    return;
+                string folder = PathLookup.Transform(Path.Combine(languageFolderPath, language));
+                if (!Directory.Exists(folder))
+                    continue;
 
-                foreach(string languageFile in Directory.GetFiles(languageFolderPath))
+                foreach (string languageFile in Directory.GetFiles(folder, "*.json"))
                 {
-                    if (Path.GetExtension(languageFile).ToLower() != ".json" || !languageFile.ToLower().Contains("inventory"))
+                    if (Path.GetFileName(languageFile).IndexOf("inventory", StringComparison.OrdinalIgnoreCase) < 0)
                         continue;
 
-                    string text = File.ReadAllText(languageFile);
-                    LanguageData languageData = JsonConvert.DeserializeObject<LanguageData>(text);
-
-                    if (languageData == null)
-                        continue;
-                    foreach(var languageKV in languageData)
+                    try
                     {
-                        string key = languageKV.Key;
-                        var translation = languageKV.Value;
-                        translations.TryAdd(key, translation);
-                        Shape shape = loadedShapes.FirstOrDefault(shapeKV => shapeKV.Key == key).Value;
-                        if (shape != null)
+                        LanguageData items = JsonConvert.DeserializeObject<LanguageData>(File.ReadAllText(languageFile));
+                        if (items == null)
+                            continue;
+                        foreach (var item in items)
                         {
-                            shape.translation = translation;
+                            if (string.IsNullOrWhiteSpace(item.Value?.Title))
+                                continue;
+                            if (loadedShapes.TryGetValue(item.Key, out Shape shape))
+                                shape.AddTranslation(language == "English", item.Value);
                         }
                     }
+                    catch (Exception error)
+                    {
+                        Debug.LogWarning($"Could not read part names from {languageFile}: {error.Message}");
+                    }
                 }
-            } 
-            catch (Exception e)
-            {
-                Debug.LogException(new Exception($"\nCould not load translation data in {languageFolderPath}", e));
             }
         }
 
+
+        internal static bool IsKnownShape(string uuid) => !string.IsNullOrEmpty(uuid) &&
+            loadedShapes.TryGetValue(uuid, out Shape shape) && !shape.IsPlaceholder;
 
         public static Shape GetShape(Child child)
         {

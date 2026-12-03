@@ -103,7 +103,7 @@ namespace Assets.Scripts.Unity
         {
             //ColorPicker.Create(this.color, "colortool", OnColorChanged, OnColorSelected);
             MessageController messageController = GameController.Instance.messageController;
-            messageController.WarningMessage("Use the MutatorTool Color function.\nBehaviour of this button to be decided.");
+            messageController.WarningMessage("请选择工具栏中的「上色」。");
         }
 
         private void OnColorSelected(Color c)
@@ -205,6 +205,17 @@ namespace Assets.Scripts.Unity
 
         }
 
+
+        internal void FrameBounds(UnityEngine.Bounds bounds)
+        {
+            Camera view = GetComponent<Camera>();
+            float tangent = Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * 0.5f) * Mathf.Min(view.aspect, 1f);
+            float distance = Mathf.Max(3f, bounds.extents.magnitude * 1.2f / Mathf.Max(0.1f, tangent));
+            Vector3 position = bounds.center - transform.forward * distance;
+            m_TargetCameraState.x = position.x;
+            m_TargetCameraState.y = position.y;
+            m_TargetCameraState.z = position.z;
+        }
 
         public class CameraState
         {

@@ -1,15 +1,20 @@
 ﻿using Assets.Scripts.Tool;
+using Assets.Scripts.CustomGizmos;
+using Assets.Scripts.Localization;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using Assets.Scripts.Unity.UI;
+using Assets.Scripts.Operations;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using static Assets.Scripts.Localization.EditorLanguage;
 #if UNITY_EDITOR
+using System.Linq;
 using UnityEditor.ShortcutManagement;
 #endif
 
@@ -18,6 +23,13 @@ namespace Assets.Scripts.Unity
     public class GameController : MonoBehaviour
     {
         public static GameController Instance;
+#if UNITY_EDITOR
+        private string previousShortcutProfile;
+#endif
+        internal ConnectionView Connections { get; private set; }
+        internal BlueprintEditor EditorTools { get; private set; }
+        private PartInspector partInspector;
+        private WeldPanel weldPanel;
 
         [Header("References")]
         public PlayerController playerController;
@@ -29,9 +41,6 @@ namespace Assets.Scripts.Unity
         public PlayerInput playerInput;
         public BlueprintMenu blueprintMenu;
         public EscapeMenu escapeMenu;
-
-        public TMP_Text hotbarTitleText;
-        public TMP_Text hotbarDescriptionText;
 
         [Header("Instances")]
         public InputActions inputActions;
@@ -71,15 +80,90 @@ namespace Assets.Scripts.Unity
             inputActions = new InputActions();
             IsCursorVisible = true;
 #if UNITY_EDITOR
-            ShortcutManager.instance.activeProfileId = "playmode";
+            if (!Application.isBatchMode && ShortcutManager.instance.GetAvailableProfileIds().Contains("playmode"))
+            {
+                previousShortcutProfile = ShortcutManager.instance.activeProfileId;
+                ShortcutManager.instance.activeProfileId = "playmode";
+            }
 #endif
         }
         private void OnApplicationQuit()
         {
 #if UNITY_EDITOR
-            ShortcutManager.instance.activeProfileId = "Default";
+            if (previousShortcutProfile != null)
+                ShortcutManager.instance.activeProfileId = previousShortcutProfile;
 #endif
 
+        }
+
+        private void Start()
+        {
+            OperationInvoker.ClearOperations();
+            Connections = gameObject.AddComponent<ConnectionView>();
+            EditorTools = new BlueprintEditor(this);
+            partInspector = gameObject.AddComponent<PartInspector>();
+            weldPanel = new WeldPanel(transform, EditorTools);
+            var settings = gameObject.AddComponent<SettingsMenu>();
+            settings.Initialize(this, escapeMenu.MenuRoot, escapeMenu.BackToPause);
+            escapeMenu.AttachSettings(settings);
+        }
+
+        internal void ReplayHistory(bool redo)
+        {
+            if (!blueprintMenu.HasLoadedBlueprint)
+                return;
+
+            if (toolController.selectedTool is MutatorTool mutator)
+                mutator.FinishHeldTransform();
+
+            string operation = redo ? OperationInvoker.RedoLabel : OperationInvoker.UndoLabel;
+            if (operation == null)
+            {
+                messageController.WarningMessage(redo ? "没有可重做的操作" : "没有可撤销的操作");
+                return;
+            }
+
+            EditorTools.HidePartChoices();
+            int topology = BlueprintMenu.blueprintObject.TopologyVersion;
+            if (redo)
+                OperationInvoker.RedoOperation();
+            else
+                OperationInvoker.UndoOperation();
+            UiText status = redo ? Format($"已重做 {(UiText)operation}") : Format($"已撤销 {(UiText)operation}");
+            if (BlueprintMenu.blueprintObject.TopologyVersion != topology)
+            {
+                RefreshWeld(status);
+                return;
+            }
+            Connections.InvalidateGraph();
+            Connections.Editor.RefreshAfterHistory(status);
+            partInspector.RefreshAfterHistory(status);
+            messageController.WarningMessage(status);
+        }
+
+        internal void RefreshWeld(UiText status)
+        {
+            EditorTools.HidePartChoices();
+            EditorTools.ClearIsolation();
+            Connections.Editor.ResetSelection();
+            Connections.InvalidateGraph();
+            SelectionGizmo selection = SelectionGizmo.Instance;
+            GameObject selected = selection.selectionFilter.SingleSelectedObject;
+            if (selected != null && !selected.activeInHierarchy)
+                selection.CancelSelection();
+            else
+                weldPanel.Refresh();
+            partInspector.RefreshAfterHistory(status);
+            messageController.WarningMessage(status);
+        }
+
+        internal void SetWeldToolActive(bool active)
+        {
+            if (active)
+                partInspector.SetWeldToolActive(true);
+            weldPanel.SetEquipped(active);
+            if (!active)
+                partInspector.SetWeldToolActive(false);
         }
 
         private void OnEnable()
@@ -87,33 +171,67 @@ namespace Assets.Scripts.Unity
             playerInput.currentActionMap = inputActions.Game;
             
             inputActions.Game.Camera.performed += ctx => { if (ctx.ReadValueAsButton()) OnCursorToggle(); };
-            inputActions.Game.Escape.performed += ctx => { 
-                if (toolController.selectedTool?.OnEsc(ctx.ReadValueAsButton()) == true && ctx.ReadValueAsButton())
-                {
-                    escapeMenu.Toggle();
-                }
-            };
-            inputActions.UI.Escape.performed += ctx => {
-                if (toolController.selectedTool?.OnEsc(ctx.ReadValueAsButton()) == true && ctx.ReadValueAsButton())
-                {
-                    escapeMenu.Toggle();
-                }
-            };
+            inputActions.Game.Escape.performed += HandleEscape;
+            inputActions.UI.Escape.performed += HandleEscape;
 
             Button focusBtn = GameObject.Find("PullFocusButton").GetComponent<Button>();
             focusBtn.onClick.AddListener(() =>
             {
                 if (toolController.selectedTool?.OnFocus() == true)
                 {
+                    EditorTools?.HidePartChoices();
                     SetCursorState(false);
                 }
             });
         }
 
+        private double lastEscapeTime = double.NegativeInfinity;
+
+        private void HandleEscape(InputAction.CallbackContext context)
+        {
+            if (!context.ReadValueAsButton() || context.time == lastEscapeTime)
+                return;
+
+            lastEscapeTime = context.time;
+            bool released = IsCursorVisible;
+            if (messageController.TryDismiss() || EditorTools?.TryDismiss() == true)
+            {
+                if (released && !blueprintMenu.IsOpen && !escapeMenu.IsOpen)
+                    SetCursorState(false);
+                return;
+            }
+            if (escapeMenu.IsOpen)
+            {
+                escapeMenu.Toggle();
+                return;
+            }
+            var dropdown = EventSystem.current?.currentSelectedGameObject?.GetComponentInParent<TMP_Dropdown>();
+            if (dropdown != null && dropdown.IsExpanded)
+                dropdown.Hide();
+
+            EditorTools?.HidePartChoices();
+            if (released)
+            {
+                if (!blueprintMenu.CloseLibrary() && EditorTools?.IsPickingWeld != true)
+                    toolController.selectedTool?.OnEsc(true);
+                SetCursorState(false);
+                return;
+            }
+            if (toolController.selectedTool?.OnEsc(true) != false)
+                escapeMenu.Toggle();
+        }
+
         private void OnDisable()
         {
+            EditorTools?.Reset(restoreCursor: false);
             inputActions.Disable();
             inputActions.Dispose();
+        }
+
+        private void OnDestroy()
+        {
+            weldPanel?.Dispose();
+            EditorTools?.Dispose();
         }
 
         public void SetPotatoMode(Toggle toggle)
@@ -123,6 +241,8 @@ namespace Assets.Scripts.Unity
 
         public static void OnCursorToggle()
         {
+            if (Instance.messageController.HasDialog || Instance.EditorTools?.HasDialog == true)
+                return;
             SetCursorState(!IsCursorVisible);
         }
 
@@ -134,6 +254,8 @@ namespace Assets.Scripts.Unity
             IsCursorVisible = cursorVisible;
             Cursor.lockState = IsCursorVisible ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = IsCursorVisible;
+            Instance.EditorTools?.UpdatePartChoiceHint();
+            Instance.hotbarController?.UpdateCursorHint(cursorVisible);
             //Time.timeScale = cursorVisible ? 0 : 1;
             EventSystem.current.SetSelectedGameObject(null);
         }

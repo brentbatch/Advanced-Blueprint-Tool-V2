@@ -83,6 +83,11 @@ namespace Assets.Scripts.Context
                                     {
                                         this.partUuids.Add(block.Uuid);
                                     }
+                                if (partListData.WedgeList != null)
+                                    foreach (var wedge in partListData.WedgeList)
+                                    {
+                                        this.partUuids.Add(wedge.Uuid);
+                                    }
                             }
                         }
                         catch (Exception e)

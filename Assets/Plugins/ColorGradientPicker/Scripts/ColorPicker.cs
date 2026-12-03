@@ -23,6 +23,7 @@ public class ColorPicker : MonoBehaviour
     private static ColorEvent onCC;
     //onColorSelected event
     private static ColorEvent onCS;
+    private static Action onCancel;
 
     //Color before editing
     private static Color32 originalColor;
@@ -79,7 +80,8 @@ public class ColorPicker : MonoBehaviour
     /// <returns>
     /// False if the instance is already running
     /// </returns>
-    public static bool Create(Color original, string message, ColorEvent onColorChanged, ColorEvent onColorSelected, bool useAlpha = false)
+    public static bool Create(Color original, string message, ColorEvent onColorChanged, ColorEvent onColorSelected,
+        bool useAlpha = false, Action onCanceled = null)
     {   
         if(instance is null)
         {
@@ -97,6 +99,7 @@ public class ColorPicker : MonoBehaviour
             modifiedColor = original;
             onCC = onColorChanged;
             onCS = onColorSelected;
+            onCancel = onCanceled;
             useA = useAlpha;
             instance.gameObject.SetActive(true);
             instance.transform.GetChild(0).GetChild(0).GetComponent<TMP_Text>().text = message;
@@ -276,8 +279,7 @@ public class ColorPicker : MonoBehaviour
     /// </summary>
     public static void Cancel()
     {
-        modifiedColor = originalColor;
-        Done();
+        Finish(canceled: true);
     }
     //done button call
     public void CDone()
@@ -289,10 +291,30 @@ public class ColorPicker : MonoBehaviour
     /// </summary>
     public static void Done()
     {
+        Finish(canceled: false);
+    }
+
+    private static void Finish(bool canceled)
+    {
+        if (done)
+            return;
+        Color finalColor = canceled ? originalColor : modifiedColor;
+        ColorEvent preview = onCC;
+        ColorEvent selected = onCS;
+        Action cancel = onCancel;
+        onCC = null;
+        onCS = null;
+        onCancel = null;
         done = true;
-        onCC?.Invoke(modifiedColor);
-        onCS?.Invoke(modifiedColor);
-        instance.transform.gameObject.SetActive(false);
+        if (instance != null)
+            instance.gameObject.SetActive(false);
+        if (canceled && cancel != null)
+            cancel();
+        else
+        {
+            preview?.Invoke(finalColor);
+            selected?.Invoke(finalColor);
+        }
     }
     //HSV helper class
     private sealed class HSV
