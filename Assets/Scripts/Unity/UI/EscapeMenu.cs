@@ -11,6 +11,8 @@ namespace Assets.Scripts.Unity
 {
     public class EscapeMenu : MonoBehaviour
     {
+        internal const string UpstreamReleaseUrl = "https://github.com/brentbatch/Advanced-Blueprint-Tool-V2/releases/tag/v2.0.12";
+
         public Canvas canvas { get; private set; }
         public TMP_Text versionText;
 
@@ -25,6 +27,7 @@ namespace Assets.Scripts.Unity
             backbtn.onClick.AddListener(Toggle);
 
             Button helpBtn = menu.Find("Help").GetComponent<Button>();
+            helpBtn.GetComponentInChildren<TMP_Text>().text = "BrentBatch | GitHub";
             helpBtn.onClick.AddListener(Help);
 
             Button settingsBtn = menu.Find("Settings").GetComponent<Button>();
@@ -44,7 +47,7 @@ namespace Assets.Scripts.Unity
 
         public void Help()
         {
-            System.Diagnostics.Process.Start("https://discord.com/invite/HXFqUqF");
+            Application.OpenURL(UpstreamReleaseUrl);
         }
 
         public void Settings()

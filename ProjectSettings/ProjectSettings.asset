@@ -127,7 +127,7 @@ PlayerSettings:
     16:10: 1
     16:9: 1
     Others: 0
-  bundleVersion: 0.1
+  bundleVersion: 2.0.12
   preloadedAssets:
   - {fileID: 11400000, guid: 625cfcdc96140fa4bafd2e21de0ff920, type: 2}
   metroInputSource: 0
