@@ -25,8 +25,11 @@ namespace Assets.Scripts.Context
             File.Exists(Path.Combine(modPath, "description.json")) &&
             Directory.Exists(PathLookup.Transform(Path.Combine(modPath, "Objects", "Database", "ShapeSets")));
 
-        public static bool IsValidShapeListPath(string shapeListPath) =>
-            Path.GetExtension(shapeListPath).ToLower() == ".json";
+        public static bool IsValidShapeListPath(string shapeListPath)
+        {
+            string extension = Path.GetExtension(shapeListPath).ToLowerInvariant();
+            return extension == ".json" || extension == ".shapeset";
+        }
 
 
         public static ModContext FromFolderPath(string path) => new ModContext()
@@ -66,20 +69,26 @@ namespace Assets.Scripts.Context
                     {
                         try
                         {
-                            var partListData = JsonConvert.DeserializeObject<PartListData>(File.ReadAllText(shapeListFilePath));
+                            foreach (PartListData partListData in DeserializeShapeLists(File.ReadAllText(shapeListFilePath)))
+                            {
+                                PartLoader.LoadShapes(partListData, this);
 
-                            PartLoader.LoadShapes(partListData, this);
-
-                            if (partListData.PartList != null)
-                                foreach (var part in partListData.PartList)
-                                {
-                                    this.partUuids.Add(part.Uuid);
-                                }
-                            if (partListData.BlockList != null)
-                                foreach (var block in partListData.BlockList)
-                                {
-                                    this.partUuids.Add(block.Uuid);
-                                }
+                                if (partListData.PartList != null)
+                                    foreach (var part in partListData.PartList)
+                                    {
+                                        this.partUuids.Add(part.Uuid);
+                                    }
+                                if (partListData.BlockList != null)
+                                    foreach (var block in partListData.BlockList)
+                                    {
+                                        this.partUuids.Add(block.Uuid);
+                                    }
+                                if (partListData.WedgeList != null)
+                                    foreach (var wedge in partListData.WedgeList)
+                                    {
+                                        this.partUuids.Add(wedge.Uuid);
+                                    }
+                            }
                         }
                         catch (Exception e)
                         {
@@ -87,6 +96,32 @@ namespace Assets.Scripts.Context
                         }
                     }
                 });
+        }
+
+        private static IEnumerable<PartListData> DeserializeShapeLists(string text)
+        {
+            using (var stringReader = new StringReader(text))
+            using (var jsonReader = new JsonTextReader(stringReader))
+            {
+                jsonReader.SupportMultipleContent = true;
+                jsonReader.DateParseHandling = DateParseHandling.None;
+                jsonReader.FloatParseHandling = FloatParseHandling.Double;
+
+                JsonSerializer serializer = new JsonSerializer
+                {
+                    MissingMemberHandling = MissingMemberHandling.Ignore
+                };
+
+                while (jsonReader.Read())
+                {
+                    if (jsonReader.TokenType == JsonToken.Comment)
+                        continue;
+
+                    PartListData partListData = serializer.Deserialize<PartListData>(jsonReader);
+                    if (partListData != null)
+                        yield return partListData;
+                }
+            }
         }
 
         public string GetSteamURL()

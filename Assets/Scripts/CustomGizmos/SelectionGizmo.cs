@@ -25,6 +25,7 @@ namespace Assets.Scripts.CustomGizmos
         private LayerMask gizmoLayerMask;
         private Action<SelectionFilter> OnSelect;
         public SelectionFilter selectionFilter;
+        public event Action<GameObject> SelectionChanged;
 
         public bool IsSelecting { get; private set; }
         public bool IsScaling { get; private set; }
@@ -59,7 +60,11 @@ namespace Assets.Scripts.CustomGizmos
             }
         }
 
-        public void SetSelection(SelectionFilter selectionFilter) => this.selectionFilter = selectionFilter;
+        public void SetSelection(SelectionFilter selection)
+        {
+            selectionFilter = selection;
+            SelectionChanged?.Invoke(selection.SingleSelectedObject);
+        }
 
         public void SetActive(bool active, Action<SelectionFilter> onSelect = null)
         {
@@ -79,11 +84,13 @@ namespace Assets.Scripts.CustomGizmos
 
         public void CancelSelection()
         {
+            GameController.Instance?.EditorTools?.HidePartChoices();
             IsScaling = false;
             IsSelecting = false;
             selectionFilter = default;
             gameObject.transform.position = Vector3.zero;
             gameObject.transform.localScale = Vector3.zero;
+            SelectionChanged?.Invoke(null);
         }
 
         public bool HasSelection() => !selectionFilter.Equals(default(SelectionFilter));
@@ -117,9 +124,16 @@ namespace Assets.Scripts.CustomGizmos
             }
             if (!keyDown && (IsScaling || IsSelecting))
             {
+                bool pickedSingle = IsSelecting && selectionFilter.SingleSelectedObject != null;
                 IsScaling = false;
                 IsSelecting = false;
-                OnSelect(selectionFilter);
+                if (pickedSingle && GameController.Instance.EditorTools.SelectOverlaps(filter =>
+                {
+                    selectionFilter = filter;
+                    FinishSelection();
+                }))
+                    return true;
+                FinishSelection();
                 return true;
             }
             IsScaling = false;
@@ -170,6 +184,7 @@ namespace Assets.Scripts.CustomGizmos
                     }
                     selectionFilter = SelectionFilter.FromSelection(finalMin, finalMax, ~gizmoLayerMask);
                     OnSelect(selectionFilter);
+                    SelectionChanged?.Invoke(null);
                     HideFaces();
                 }
                 else
@@ -180,6 +195,12 @@ namespace Assets.Scripts.CustomGizmos
                 return true;
             }
             return false;
+        }
+
+        private void FinishSelection()
+        {
+            OnSelect(selectionFilter);
+            SelectionChanged?.Invoke(selectionFilter.SingleSelectedObject);
         }
 
 

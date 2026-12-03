@@ -1,24 +1,35 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Collections.Generic;
 
 namespace Assets.Scripts.Operations
 {
     public static class OperationInvoker
     {
-        private static readonly Stack<Operation> availableUndos = new Stack<Operation>();
-        private static readonly Stack<Operation> availableRedos = new Stack<Operation>();
+        private static readonly Stack<(Operation Operation, string Label)> availableUndos = new Stack<(Operation, string)>();
+        private static readonly Stack<(Operation Operation, string Label)> availableRedos = new Stack<(Operation, string)>();
 
+        internal static string UndoLabel => availableUndos.TryPeek(out var next) ? next.Label : null;
+        internal static string RedoLabel => availableRedos.TryPeek(out var next) ? next.Label : null;
 
-        public static MutableOperation DoOperation(Operation operation)
+        public static MutableOperation DoOperation(Operation operation) => DoOperation(operation, "编辑蓝图");
+
+        internal static MutableOperation DoOperation(Operation operation, string label)
+        {
+            TryCloseOperationRecordOnStack();
+            operation.Execute();
+            PushApplied(operation, label);
+            return operation as MutableOperation;
+        }
+
+        internal static void RecordAppliedOperation(Operation operation, string label)
+        {
+            TryCloseOperationRecordOnStack();
+            PushApplied(operation, label);
+        }
+
+        private static void PushApplied(Operation operation, string label)
         {
             availableRedos.Clear();
-            TryCloseOperationRecordOnStack();
-            availableUndos.Push(operation);
-            operation.Execute();
-            return operation is MutableOperation? operation as MutableOperation : null;
+            availableUndos.Push((operation, label));
         }
 
         public static void ConfirmRecordOperation()
@@ -28,28 +39,29 @@ namespace Assets.Scripts.Operations
 
         public static void CancelRecordOperation()
         {
-            if (availableUndos.Count == 0) return;
-            var operation = availableUndos.Peek();
-            if (operation is MutableOperation)
+            if (availableUndos.TryPeek(out var entry) && entry.Operation is MutableOperation operation && !operation.IsFinished())
             {
-                availableUndos.Pop();
                 operation.Undo();
+                availableUndos.Pop();
             }
         }
 
         public static void UndoOperation()
         {
-            if (availableUndos.Count == 0) return;
-            Operation operation = availableUndos.Pop();
-            operation.Undo();
-            availableRedos.Push(operation);
+            if (!availableUndos.TryPeek(out var entry))
+                return;
+            TryCloseOperationRecordOnStack();
+            entry.Operation.Undo();
+            availableUndos.Pop();
+            availableRedos.Push(entry);
         }
         public static void RedoOperation()
         {
-            if (availableRedos.Count == 0) return;
-            Operation operation = availableRedos.Pop();
-            operation.Execute();
-            availableUndos.Push(operation);
+            if (!availableRedos.TryPeek(out var entry))
+                return;
+            entry.Operation.Execute();
+            availableRedos.Pop();
+            availableUndos.Push(entry);
         }
         public static void ClearOperations()
         {
@@ -59,12 +71,8 @@ namespace Assets.Scripts.Operations
 
         private static void TryCloseOperationRecordOnStack()
         {
-            if (availableUndos.Count == 0) return;
-            var operation = availableUndos.Peek();
-            if (operation is MutableOperation)
-            {
-                (operation as MutableOperation).FinishOperation();
-            }
+            if (availableUndos.TryPeek(out var entry) && entry.Operation is MutableOperation mutable && !mutable.IsFinished())
+                mutable.FinishOperation();
         }
     }
 }

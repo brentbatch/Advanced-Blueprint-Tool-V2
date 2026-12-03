@@ -7,6 +7,11 @@ using UnityObject = UnityEngine.Object;
 using HostView = UnityEngine.ScriptableObject;
 using View = UnityEngine.ScriptableObject;
 using ContainerWindow = UnityEngine.ScriptableObject;
+#if UNITY_6000_6_OR_NEWER
+using WindowId = UnityEngine.EntityId;
+#else
+using WindowId = System.Int32;
+#endif
 
 namespace FullscreenEditor {
     /// <summary>Represents the pyramid containing all the elements that make up a window.</summary>
@@ -16,41 +21,41 @@ namespace FullscreenEditor {
         /// <summary>The actual window, may be null if the pyramid was created from a view or container.</summary>
         public EditorWindow Window {
             get {
-                if (!m_window && m_windowInstanceID != 0)
-                    m_window = (EditorWindow)EditorUtility.InstanceIDToObject(m_windowInstanceID);
+                if (!m_window)
+                    m_window = (EditorWindow)ResolveObject(m_windowInstanceID);
                 return m_window;
             }
             set {
                 m_window = value;
-                m_windowInstanceID = m_window ? m_window.GetInstanceID() : 0;
+                m_windowInstanceID = GetObjectId(m_window);
             }
         }
 
         /// <summary>View that controls how the window (and child view) are drawn.</summary>
         public View View {
             get {
-                if (!m_view && m_viewInstanceID != 0)
-                    m_view = (View)EditorUtility.InstanceIDToObject(m_viewInstanceID);
+                if (!m_view)
+                    m_view = (View)ResolveObject(m_viewInstanceID);
                 return m_view;
             }
             set {
                 value.EnsureOfType(Types.View);
                 m_view = value;
-                m_viewInstanceID = m_view ? m_view.GetInstanceID() : 0;
+                m_viewInstanceID = GetObjectId(m_view);
             }
         }
 
         /// <summary>The native window.</summary>
         public ContainerWindow Container {
             get {
-                if (!m_container && m_containerInstanceID != 0)
-                    m_container = (ContainerWindow)EditorUtility.InstanceIDToObject(m_containerInstanceID);
+                if (!m_container)
+                    m_container = (ContainerWindow)ResolveObject(m_containerInstanceID);
                 return m_container;
             }
             set {
                 value.EnsureOfType(Types.ContainerWindow);
                 m_container = value;
-                m_containerInstanceID = m_container ? m_container.GetInstanceID() : 0;
+                m_containerInstanceID = GetObjectId(m_container);
             }
         }
 
@@ -58,9 +63,9 @@ namespace FullscreenEditor {
         [SerializeField] private View m_view;
         [SerializeField] private ContainerWindow m_container;
 
-        [SerializeField] private int m_windowInstanceID;
-        [SerializeField] private int m_viewInstanceID;
-        [SerializeField] private int m_containerInstanceID;
+        [SerializeField] private WindowId m_windowInstanceID;
+        [SerializeField] private WindowId m_viewInstanceID;
+        [SerializeField] private WindowId m_containerInstanceID;
 
         /// <summary>Create a new instance and automatically assigns the window, view and container.</summary>
         public ViewPyramid(ScriptableObject viewOrWindow) {
@@ -88,10 +93,26 @@ namespace FullscreenEditor {
             if (!m_window && m_view && m_view.IsOfType(Types.HostView))
                 m_window = m_view.GetPropertyValue<EditorWindow>("actualView");
 
-            m_windowInstanceID = m_window ? m_window.GetInstanceID() : 0;
-            m_viewInstanceID = m_view ? m_view.GetInstanceID() : 0;
-            m_containerInstanceID = m_container ? m_container.GetInstanceID() : 0;
+            m_windowInstanceID = GetObjectId(m_window);
+            m_viewInstanceID = GetObjectId(m_view);
+            m_containerInstanceID = GetObjectId(m_container);
 
+        }
+
+        private static WindowId GetObjectId(UnityObject value) {
+#if UNITY_6000_6_OR_NEWER
+            return value ? value.GetEntityId() : EntityId.None;
+#else
+            return value ? value.GetInstanceID() : 0;
+#endif
+        }
+
+        private static UnityObject ResolveObject(WindowId id) {
+#if UNITY_6000_6_OR_NEWER
+            return id.IsValid() ? EditorUtility.EntityIdToObject(id) : null;
+#else
+            return id != 0 ? EditorUtility.InstanceIDToObject(id) : null;
+#endif
         }
 
     }

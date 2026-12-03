@@ -18,6 +18,17 @@ namespace Assets.Scripts.Model.BlueprintObject
 
         public List<BodyScript> Bodies = new List<BodyScript>();
         public List<JointScript> Joints = new List<JointScript>();
+        internal Data.BlueprintData SourceBlueprint { get; set; }
+        internal int TopologyVersion { get; private set; }
+
+        internal void UpdateTopology()
+        {
+            int index = 0;
+            foreach (ChildScript child in Bodies.SelectMany(body => body.Childs))
+                child.shapeIdx = index++;
+            center = null;
+            TopologyVersion++;
+        }
 
         public Vector3 Center { get => center??CalculateCenter(); private set => center = value; }
 
@@ -33,11 +44,17 @@ namespace Assets.Scripts.Model.BlueprintObject
             {
                 Bodies = new List<Data.Body>(),
                 Joints = Joints.Count > 0 ? new List<Data.Joint>() : null,
-                Version = 3
+                Version = SourceBlueprint == null ? 3 : SourceBlueprint.Version,
+                AdditionalData = SourceBlueprint?.AdditionalData
             };
 
             blueprintData.Bodies = Bodies.Select(body => body.ToBlueprintData()).ToList();
-            blueprintData.Joints = Joints.Select(joint => joint.ToBlueprintData(Bodies)).ToList();
+            if (Joints.Count > 0 || SourceBlueprint?.Joints != null)
+            {
+                var parts = Bodies.SelectMany(body => body.Childs)
+                    .Select((part, index) => (part, index)).ToDictionary(item => item.part, item => item.index);
+                blueprintData.Joints = Joints.Select(joint => joint.ToBlueprintData(parts)).ToList();
+            }
 
             return blueprintData;
         }

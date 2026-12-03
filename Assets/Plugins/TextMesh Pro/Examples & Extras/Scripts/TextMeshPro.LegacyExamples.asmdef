@@ -1,0 +1,11 @@
+{
+    "name": "TextMeshPro.LegacyExamples",
+    "references": [
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
+    ],
+    "defineConstraints": [
+        "!UNITY_6000_6_OR_NEWER"
+    ],
+    "autoReferenced": false
+}

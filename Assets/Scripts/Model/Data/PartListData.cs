@@ -1,5 +1,6 @@
 ﻿using Assets.Scripts.Loaders;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,11 +19,17 @@ namespace Assets.Scripts.Model.Data
 
         [JsonProperty("blockList")]
         public List<BlockData> BlockList { get; set; }
+
+        [JsonProperty("wedgeList")]
+        public List<BlockData> WedgeList { get; set; }
     }
 
     [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]
     public class PartData
     {
+        [JsonExtensionData]
+        public IDictionary<string, JToken> AdditionalData { get; set; }
+
         [JsonProperty("uuid")]
         public string Uuid { get; set; }
 
@@ -118,6 +125,9 @@ namespace Assets.Scripts.Model.Data
         [JsonProperty("spring")]
         public Spring Spring { get; set; }
 
+        [JsonProperty("survivalSpring")]
+        public Spring SurvivalSpring { get; set; }
+
         [JsonProperty("steering")]
         public Steering Steering { get; set; }
 
@@ -199,13 +209,13 @@ namespace Assets.Scripts.Model.Data
     public class Ratings
     {
         [JsonProperty("density")]
-        public int Density { get; set; }
+        public double? Density { get; set; }
 
         [JsonProperty("durability")]
         public int Durability { get; set; }
 
         [JsonProperty("friction")]
-        public int Friction { get; set; }
+        public double? Friction { get; set; }
 
         [JsonProperty("buoyancy")]
         public int Buoyancy { get; set; }
@@ -215,7 +225,7 @@ namespace Assets.Scripts.Model.Data
     public class Data
     {
         [JsonProperty("destructionLevel")]
-        public int DestructionLevel { get; set; }
+        public double? DestructionLevel { get; set; }
 
         [JsonProperty("destructionRadius")]
         public double DestructionRadius { get; set; }
@@ -331,6 +341,12 @@ namespace Assets.Scripts.Model.Data
 
         [JsonProperty("stiffnessLevels")]
         public List<StiffnessLevel> StiffnessLevels { get; set; }
+
+        [JsonProperty("stiffnessLimit")]
+        public int? StiffnessLimit { get; set; }
+
+        [JsonProperty("bearing")]
+        public bool Bearing { get; set; }
 
         [JsonProperty("effect")]
         public string Effect { get; set; }
@@ -579,7 +595,13 @@ namespace Assets.Scripts.Model.Data
         public string Nor { get; set; }
 
         [JsonProperty("tiling")]
-        public int Tiling { get; set; }
+        public JToken Tiling { get; set; }
+
+        [JsonProperty("material")]
+        public string Material { get; set; }
+
+        [JsonProperty("textureList")]
+        public List<string> TextureList { get; set; }
 
         [JsonProperty("color")]
         public string Color { get; set; }
@@ -674,7 +696,7 @@ namespace Assets.Scripts.Model.Data
         public string Pose2 { get; set; }
 
         [JsonProperty("minViewSize")]
-        public int? MinViewSize { get; set; }
+        public double? MinViewSize { get; set; }
 
         [JsonProperty("subMeshMap")]
         public Dictionary<string, SubMesh> SubMeshMap { get; set; }
@@ -690,8 +712,24 @@ namespace Assets.Scripts.Model.Data
         [JsonProperty("textureList")]
         public List<string> TextureList { get; set; }
 
+        [JsonProperty("textures")]
+        public SubMeshTextures Textures { get; set; }
+
         [JsonProperty("custom")]
         public Custom Custom { get; set; }
+    }
+
+    [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]
+    public class SubMeshTextures
+    {
+        [JsonProperty("diffuse")]
+        public string Diffuse { get; set; }
+
+        [JsonProperty("asg")]
+        public string Asg { get; set; }
+
+        [JsonProperty("normalMap")]
+        public string NormalMap { get; set; }
     }
 
     [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]

@@ -1,6 +1,7 @@
 ﻿using Assets.Scripts.Loaders;
 using Assets.Scripts.Model.Data;
 using Assets.Scripts.Model.Game;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,8 +21,12 @@ namespace Assets.Scripts.Model.BlueprintObject
         public Shape shape;
         public int shapeIdx;
 
+        internal string DisplayName => shape?.translation?.Title ?? (shape as Part)?.partData?.Name ??
+            (shape as Block)?.blockData?.Name ?? Localization.EditorLanguage.Translate("未知零件");
+
         public Vector3Int RotatedBounds { get; set; }
-        public Controller Controller { get; set; }
+        public JObject Controller { get; set; }
+        internal Data.Child SourceChild { get; set; }
 
         public int xaxis; // debug
         public int zaxis;
@@ -170,16 +175,19 @@ namespace Assets.Scripts.Model.BlueprintObject
                 Color = this.GetColorStr(),
                 ShapeId = isPart ? (shape as Part).partData.Uuid : (shape as Block).blockData.Uuid,
                 Controller = this.Controller,
-                Joints = connectedJoints?.Select(
-                    joint => new JointReference()
+                AdditionalData = SourceChild?.AdditionalData,
+                Joints = SourceChild != null && SourceChild.Joints == null ? null : connectedJoints?.Select(
+                    joint => SourceChild?.Joints?.Find(reference => reference.Id == joint.Id) ?? new JointReference()
                     {
                         Id = joint.Id
                     }).ToList()
             };
+            if (child.Joints == null && SourceChild?.Joints?.Count == 0)
+                child.Joints = new List<JointReference>();
 
             {
                 (int x, int y, int z) = this.GetBlueprintPosition();
-                child.Pos = new Data.Pos() { X = x, Y = y, Z = z };
+                child.Pos = new Data.Pos() { X = x, Y = y, Z = z, AdditionalData = SourceChild?.Pos?.AdditionalData };
 
                 (int xaxis, int zaxis) = this.GetBlueprintRotation();
                 child.Xaxis = xaxis;
@@ -189,7 +197,7 @@ namespace Assets.Scripts.Model.BlueprintObject
             if (!isPart)
             {
                 (int x, int y, int z) = this.GetBounds();
-                child.Bounds = new Data.Bounds() { X = x, Y = y, Z = z };
+                child.Bounds = new Data.Bounds() { X = x, Y = y, Z = z, AdditionalData = SourceChild?.Bounds?.AdditionalData };
             }
 
             return child;

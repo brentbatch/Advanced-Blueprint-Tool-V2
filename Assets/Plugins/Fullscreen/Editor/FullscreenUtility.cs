@@ -98,7 +98,11 @@ namespace FullscreenEditor {
                 }
             };
 
-            EditorApplication.hierarchyWindowItemOnGUI += (rect, id) => RecalculateMousePosition();
+#if UNITY_6000_6_OR_NEWER
+            EditorApplication.hierarchyWindowItemByEntityIdOnGUI += (id, rect) => RecalculateMousePosition();
+#else
+            EditorApplication.hierarchyWindowItemOnGUI += (id, rect) => RecalculateMousePosition();
+#endif
             EditorApplication.projectWindowItemOnGUI += (rect, id) => RecalculateMousePosition();
 
             #if UNITY_2019_1_OR_NEWER

@@ -31,7 +31,7 @@ namespace Assets.Scripts.Resolver
         private readonly Regex challengeDataRegex = new Regex(@"^\$challenge_data", RegexOptions.IgnoreCase);
 
         private readonly UpgradeResolver upgradeResolver;
-        private readonly Dictionary<string, string> workshopModUuidPaths = new Dictionary<string, string>();
+        private readonly Dictionary<string, string> workshopModUuidPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private string steamInstallationPath;
 
@@ -87,6 +87,21 @@ namespace Assets.Scripts.Resolver
                 .Replace('\\', Path.DirectorySeparatorChar)
                 .Replace('/', Path.DirectorySeparatorChar);
 
+            if (contentDataUuidRegex.IsMatch(path))
+            {
+                Match uuidMatch = contentDataUuidRegex.Match(path);
+                string workshopModUuid = uuidMatch.Groups[2].Value;
+
+                if (workshopModUuidPaths.TryGetValue(workshopModUuid, out string workshopModPath))
+                {
+                    return path.Replace(contentDataUuidRegex, workshopModPath);
+                }
+                else
+                {
+                    throw new InvalidDataException($"{path} is invalid");
+                }
+            }
+
             if (dataRegex.IsMatch(path) || modDataRegex.IsMatch(path) || contentDataRegex.IsMatch(path))
             {
                 if (parentPath == null)
@@ -95,21 +110,6 @@ namespace Assets.Scripts.Resolver
                     .Replace(dataRegex, parentPath)
                     .Replace(modDataRegex, parentPath)
                     .Replace(contentDataRegex, parentPath);
-            }
-        
-            if (contentDataUuidRegex.IsMatch(path))
-            {
-                MatchCollection matchCollection = contentDataRegex.Matches(path);
-                Match uuidMatch = matchCollection[1];
-
-                if (workshopModUuidPaths.TryGetValue(uuidMatch.Value, out string workshopModPath))
-                {
-                    return path.Replace(contentDataUuidRegex, workshopModPath);
-                }
-                else
-                {
-                    throw new InvalidDataException($"{path} is invalid");
-                }
             }
 
 
@@ -146,7 +146,8 @@ namespace Assets.Scripts.Resolver
                 Debug.LogWarning("Failed finding scrap mechanic user directory. Opening open folder dialog.");
                 while(string.IsNullOrEmpty(scrapMechanicAppdataUserPath) || !Directory.Exists(scrapMechanicAppdataUserPath))
                 {
-                    string[] paths = StandaloneFileBrowser.OpenFolderPanel("Please select your Scrap Mechanic USER_ directory", Environment.CurrentDirectory, false);
+                    string[] paths = StandaloneFileBrowser.OpenFolderPanel(
+                        Assets.Scripts.Localization.EditorLanguage.Translate("请选择废品机械师的 User_ 存档目录"), Environment.CurrentDirectory, false);
                     string path = paths?.FirstOrDefault();
 
                     if (string.IsNullOrWhiteSpace(path))
@@ -170,7 +171,8 @@ namespace Assets.Scripts.Resolver
             try
             {
                 // find steam folder
-                steamInstallationPath = Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Valve\Steam", "SteamPath", "").ToString().Replace('/', Path.DirectorySeparatorChar);
+                steamInstallationPath = (Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Valve\Steam", "SteamPath", "") as string ?? "")
+                    .Replace('/', Path.DirectorySeparatorChar);
 
                 if (string.IsNullOrEmpty(steamInstallationPath))
                 {
@@ -199,24 +201,27 @@ namespace Assets.Scripts.Resolver
                     }
                     else
                     {
-                        var libraryFile = new KeyValue();
-                        libraryFile.ReadFileAsText(Path.Combine(steamApps, "libraryfolders.vdf"));
+                        var libraryFile = KeyValue.LoadAsText(Path.Combine(steamApps, "libraryfolders.vdf"));
 
-                        for (int i = 1; i < 8; i++)
+                        foreach (var entry in libraryFile?.Children ?? Enumerable.Empty<KeyValue>())
                         {
-                            string library = libraryFile[i.ToString()].Value;
-                            if (Directory.Exists(library))
-                            {
-                                scrapMechanicPath = Path.Combine(library, "steamapps", "common", "Scrap Mechanic");
-                                if (IsScrapMechanicPath(scrapMechanicPath))
-                                {
-                                    this.scrapMechanicPath = scrapMechanicPath;
-                                    this.workShopPath = Path.Combine(library, "steamapps", "workshop", "content", "387990");
-                                    if (!Directory.Exists(workShopPath)) // linux?
-                                        this.workShopPath = Path.Combine(library, "steamapps", "compatdata", "387990");
-                                    break;
-                                }
-                            }
+                            if (!int.TryParse(entry.Name, out _))
+                                continue;
+
+                            string library = entry["path"].Value ?? entry.Value;
+                            if (string.IsNullOrWhiteSpace(library))
+                                continue;
+
+                            string librarySteamApps = Path.Combine(library, "steamapps");
+                            scrapMechanicPath = Path.Combine(librarySteamApps, "common", "Scrap Mechanic");
+                            if (!IsScrapMechanicPath(scrapMechanicPath))
+                                continue;
+
+                            this.scrapMechanicPath = scrapMechanicPath;
+                            this.workShopPath = Path.Combine(librarySteamApps, "workshop", "content", "387990");
+                            if (!Directory.Exists(workShopPath)) // linux?
+                                this.workShopPath = Path.Combine(librarySteamApps, "compatdata", "387990");
+                            break;
                         }
                     }
                 }
@@ -232,7 +237,8 @@ namespace Assets.Scripts.Resolver
             string openFolder = string.IsNullOrEmpty(steamInstallationPath) ? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) : steamInstallationPath;
             while (!IsScrapMechanicPath(this.scrapMechanicPath))
             {
-                string[] paths = StandaloneFileBrowser.OpenFolderPanel("Please select the Scrap Mechanic folder", openFolder, false);
+                string[] paths = StandaloneFileBrowser.OpenFolderPanel(
+                    Assets.Scripts.Localization.EditorLanguage.Translate("请选择废品机械师的游戏目录"), openFolder, false);
                 string path = paths.FirstOrDefault();
 
                 if (string.IsNullOrWhiteSpace(path))
@@ -253,7 +259,8 @@ namespace Assets.Scripts.Resolver
 
             while (!Directory.Exists(this.workShopPath))
             {
-                string[] paths = StandaloneFileBrowser.OpenFolderPanel("Please select the Workshop folder containing workshop blueprints", openFolder, false);
+                string[] paths = StandaloneFileBrowser.OpenFolderPanel(
+                    Assets.Scripts.Localization.EditorLanguage.Translate("请选择存放创意工坊蓝图的目录"), openFolder, false);
                 string path = paths?.FirstOrDefault();
 
                 if (string.IsNullOrWhiteSpace(path))

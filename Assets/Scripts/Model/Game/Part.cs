@@ -51,8 +51,17 @@ namespace Assets.Scripts.Model.Game
                 this.CalculateBounds();
 
             var collider = gameObject.GetComponent<BoxCollider>();
-            collider.size = this.bounds;
-            collider.center = this.bounds / 2;
+            collider.size = this.bounds == default ? Vector3.one : this.bounds;
+            collider.center = collider.size / 2f;
+
+            if (subMeshes == null || subMeshes.Length == 0)
+            {
+                GameObject fallback = UnityEngine.Object.Instantiate(GameController.Instance.Cube, gameObject.transform);
+                Vector3 fallbackBounds = this.bounds == default ? Vector3.one : this.bounds;
+                fallback.transform.localPosition = fallbackBounds / 2f;
+                fallback.transform.localScale = fallbackBounds;
+                return gameObject;
+            }
 
             for (int i = 0; i < subMeshes.Length; i++)
             {
@@ -105,6 +114,9 @@ namespace Assets.Scripts.Model.Game
             if (TextureInfoList == null)
                 LoadTextures();
 
+            if (TextureInfoList == null || TextureInfoList.Count == 0 || TextureLoader.Instance == null)
+                return;
+
             MeshRenderer[] meshRenderers = gameObject.GetComponentsInChildren<MeshRenderer>();
             for (int i = 0; i < subMeshes.Length && i < meshRenderers.Length; i++)
             {
@@ -147,14 +159,17 @@ namespace Assets.Scripts.Model.Game
                 this.subMeshes = meshScene.Meshes.Select(mesh => ConvertMesh(mesh)).ToArray();
 
 
-                if (lod.SubMeshList != null)
+                if (lod.SubMeshMap?.Count > 0)
                 {
-                    this.materials = lod.SubMeshList.Select(submesh => submesh.Material).ToArray();
+                    this.materials = meshScene.Meshes.Select(mesh => GetMappedSubMesh(lod, meshScene, mesh)?.Material ?? "").ToArray();
                 }
-                if (lod.SubMeshMap != null)
+                else
                 {
-                    this.materials = meshScene.Materials.Select(material => lod.SubMeshMap[material.Name]?.Material).ToArray();
+                    this.materials = lod.SubMeshList?.Select(submesh => submesh?.Material ?? "").ToArray();
                 }
+
+                if (this.materials == null || this.materials.Length == 0)
+                    this.materials = Enumerable.Repeat(string.Empty, this.subMeshes.Length).ToArray();
 
                 if (lod.Pose0 != null && false)
                 {
@@ -175,6 +190,8 @@ namespace Assets.Scripts.Model.Game
             catch (Exception e)
             {
                 Debug.LogException(new Exception($"\nFailed loading model for part {partData.Uuid}", e));
+                this.subMeshes = Array.Empty<UnityEngine.Mesh>();
+                this.materials = Array.Empty<string>();
                 // use cuboid from prefab, stretch if bounds found in partdata
                 // use diffuse & normal from prefab
             }
@@ -185,62 +202,45 @@ namespace Assets.Scripts.Model.Game
             try
             {
                 var lod = partData.Renderable.LodList.First();
-                Scene meshScene = assimpImporter.ImportFile(PathResolver.ResolvePath(lod.Mesh, this.mod?.ModFolderPath));
-
-                //var transparanttga = PathResolver.ResolvePath("$GAME_DATA/Textures/transparent.tga");
-                //var nonortga = PathResolver.ResolvePath("$GAME_DATA/Textures/nonor_nor.tga");
-
-                this.TextureInfoList = new List<TextureInfo>();
-                
-                if (lod.SubMeshList != null)
+                if (lod.SubMeshMap?.Count > 0)
                 {
-                    foreach (SubMesh subMesh in lod.SubMeshList)
-                    {
-                        string dif = subMesh.TextureList.Count > 0 ? PathResolver.ResolvePath(subMesh.TextureList[0], mod?.ModFolderPath) : null;// : transparanttga;
-                        string asg = subMesh.TextureList.Count > 1 ? PathResolver.ResolvePath(subMesh.TextureList[1], mod?.ModFolderPath) : null;// : transparanttga;
-                        string nor = subMesh.TextureList.Count > 2 ? PathResolver.ResolvePath(subMesh.TextureList[2], mod?.ModFolderPath) : null;// : nonortga;
-
-                        if (!File.Exists(dif)) dif = null; //transparanttga;
-                        if (!File.Exists(asg)) asg = null; //transparanttga;
-                        if (!File.Exists(nor)) nor = null; //nonortga;
-
-                        TextureInfoList.Add(new TextureInfo()
-                        {
-                            diffuse = dif,
-                            asg = asg,
-                            normal = nor
-                        });
-                    }
+                    Scene meshScene = assimpImporter.ImportFile(PathResolver.ResolvePath(lod.Mesh, mod?.ModFolderPath));
+                    TextureInfoList = meshScene.Meshes.Select(mesh => ReadTextureInfo(GetMappedSubMesh(lod, meshScene, mesh))).ToList();
                 }
-                if (lod.SubMeshMap != null)
+                else
                 {
-                    foreach (var material in meshScene.Materials)
-                    {
-                        if (lod.SubMeshMap.TryGetValue(material.Name, out SubMesh subMesh))
-                        {
-                            string dif = subMesh.TextureList.Count > 0 ? PathResolver.ResolvePath(subMesh.TextureList[0], mod?.ModFolderPath) : null;// : transparanttga;
-                            string asg = subMesh.TextureList.Count > 1 ? PathResolver.ResolvePath(subMesh.TextureList[1], mod?.ModFolderPath) : null;// : transparanttga;
-                            string nor = subMesh.TextureList.Count > 2 ? PathResolver.ResolvePath(subMesh.TextureList[2], mod?.ModFolderPath) : null;// : nonortga;
-
-                            if (!File.Exists(dif)) dif = null; //transparanttga;
-                            if (!File.Exists(asg)) asg = null; //transparanttga;
-                            if (!File.Exists(nor)) nor = null; //nonortga;
-
-                            TextureInfoList.Add(new TextureInfo()
-                            {
-                                diffuse = dif,
-                                asg = asg,
-                                normal = nor
-                            });
-                        }
-                    }
+                    TextureInfoList = lod.SubMeshList?.Select(ReadTextureInfo).ToList() ?? new List<TextureInfo>();
                 }
             }
             catch(Exception e)
             {
                 Debug.LogException(new Exception($"\nFailed loading textures for part {partData.Uuid}", e));
-
+                this.TextureInfoList = new List<TextureInfo>();
             }
+        }
+
+        private static SubMesh GetMappedSubMesh(Lod lod, Scene scene, Assimp.Mesh mesh)
+        {
+            string materialName = scene.Materials.ElementAtOrDefault(mesh.MaterialIndex)?.Name;
+            return materialName != null && lod.SubMeshMap.TryGetValue(materialName, out SubMesh subMesh) ? subMesh : null;
+        }
+
+        private TextureInfo ReadTextureInfo(SubMesh subMesh)
+        {
+            var textures = subMesh?.Textures;
+            var textureList = subMesh?.TextureList;
+            return new TextureInfo
+            {
+                diffuse = ResolveTexture(textures?.Diffuse ?? textureList?.ElementAtOrDefault(0)),
+                asg = ResolveTexture(textures?.Asg ?? textureList?.ElementAtOrDefault(1)),
+                normal = ResolveTexture(textures?.NormalMap ?? textureList?.ElementAtOrDefault(2))
+            };
+        }
+
+        private string ResolveTexture(string path)
+        {
+            string resolved = PathResolver.ResolvePath(path, mod?.ModFolderPath);
+            return File.Exists(resolved) ? resolved : null;
         }
 
         protected UnityEngine.Mesh ConvertMesh(Assimp.Mesh mesh)

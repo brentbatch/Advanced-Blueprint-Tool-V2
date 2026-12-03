@@ -9,5 +9,4 @@ EditorBuildSettings:
     path: Assets/Scenes/BlueprintTool.unity
     guid: d1c3109bdb54ad54c8a2b2838528e640
   m_configObjects:
-    com.unity.input.settings: {fileID: 11400000, guid: 625cfcdc96140fa4bafd2e21de0ff920,
-      type: 2}
+    com.unity.input.settings: {fileID: 11400000, guid: 625cfcdc96140fa4bafd2e21de0ff920, type: 2}

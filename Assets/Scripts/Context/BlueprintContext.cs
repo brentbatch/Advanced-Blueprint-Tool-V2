@@ -15,6 +15,7 @@ namespace Assets.Scripts.Context
     {
         public BlueprintData Blueprint { get; set; }
         public DescriptionData Description { get; set; }
+        internal bool DescriptionWasGenerated { get; private set; }
         public Texture2D Icon { get; set; }
 
         public string BlueprintFolderPath { get; protected set; }
@@ -31,7 +32,7 @@ namespace Assets.Scripts.Context
         {
             if (!Directory.Exists(path))
             {
-                throw new Exception($"Blueprint folder does not exist! {path}");
+                throw new DirectoryNotFoundException($"Blueprint folder does not exist! {path}");
             }
             if (!File.Exists($"{path}/blueprint.json"))
             {
@@ -54,15 +55,20 @@ namespace Assets.Scripts.Context
         {
             try
             {
-                Blueprint = JsonConvert.DeserializeObject<BlueprintData>(File.ReadAllText($"{this.BlueprintFolderPath}/blueprint.json"));
+                Blueprint = ReadBlueprintData();
                 return Blueprint;
             }
             catch (Exception e)
             {
-                GameObject.Destroy(btn.gameObject);
+                if (btn != null)
+                    GameObject.Destroy(btn.gameObject);
                 throw new Exception($"Could not load {this.BlueprintFolderPath}/blueprint.json", e);
             }
         }
+
+        internal BlueprintData ReadBlueprintData() => JsonConvert.DeserializeObject<BlueprintData>(
+            File.ReadAllText(Path.Combine(BlueprintFolderPath, "blueprint.json")),
+            new JsonSerializerSettings { DateParseHandling = DateParseHandling.None });
 
         /// <summary>
         /// blueprint.json size in bytes.
@@ -87,7 +93,10 @@ namespace Assets.Scripts.Context
         {
             try
             {
-                Description = JsonConvert.DeserializeObject<DescriptionData>(File.ReadAllText($"{this.BlueprintFolderPath}/description.json"));
+                Description = JsonConvert.DeserializeObject<DescriptionData>(
+                    File.ReadAllText(Path.Combine(BlueprintFolderPath, "description.json"))) ??
+                    throw new InvalidDataException("The blueprint description is empty.");
+                DescriptionWasGenerated = false;
             }
             catch (Exception e)
             {
@@ -96,9 +105,10 @@ namespace Assets.Scripts.Context
                 {
                     Description = "",
                     LocalId = Guid.NewGuid().ToString(),
-                    Name = "Unknown blueprint",
+                    Name = "未命名蓝图",
                     Type = "Blueprint"
                 };
+                DescriptionWasGenerated = true;
             }
         }
 
@@ -148,7 +158,21 @@ namespace Assets.Scripts.Context
                 Formatting = Formatting.None
             });
 
-            System.IO.File.WriteAllText($"{this.BlueprintFolderPath}/blueprint.json", blueprintString); //save blueprint
+            string targetPath = Path.Combine(BlueprintFolderPath, "blueprint.json");
+            string temporaryPath = Path.Combine(BlueprintFolderPath, ".blueprint-" + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                File.WriteAllText(temporaryPath, blueprintString);
+                if (File.Exists(targetPath))
+                    File.Replace(temporaryPath, targetPath, null);
+                else
+                    File.Move(temporaryPath, targetPath);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
+            }
         }
 
         public void SaveDescription()
@@ -160,6 +184,7 @@ namespace Assets.Scripts.Context
             });
 
             System.IO.File.WriteAllText($"{this.BlueprintFolderPath}/description.json", descriptionString);
+            DescriptionWasGenerated = false;
         }
 
         public void Delete()

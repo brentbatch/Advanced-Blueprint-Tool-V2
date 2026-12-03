@@ -5,7 +5,6 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEditor;
 using System.IO;
 using System.Collections;
 using Newtonsoft.Json;
@@ -28,7 +27,6 @@ namespace Assets.Scripts.Loaders
 
         public static readonly ConcurrentDictionary<string, Shape> loadedShapes = new ConcurrentDictionary<string, Shape>();
         public static readonly ConcurrentDictionary<string, ModContext> mods = new ConcurrentDictionary<string, ModContext>();
-        public static readonly ConcurrentDictionary<string, TranslationData> translations = new ConcurrentDictionary<string, TranslationData>();
 
         public void Awake()
         {
@@ -103,6 +101,11 @@ namespace Assets.Scripts.Loaders
             string shapeSetFilePath = PathLookup.Transform(Path.Combine(basePath, "Objects/Database/shapesets.json"));
 
             var shapeSets = JsonConvert.DeserializeObject<ShapeSetListData>(File.ReadAllText(shapeSetFilePath));
+            if (shapeSets?.ShapeSetList == null)
+            {
+                Debug.LogWarning($"No shape sets found in {shapeSetFilePath}");
+                return;
+            }
 
             Parallel.ForEach(shapeSets.ShapeSetList,
                 partListPath =>
@@ -149,60 +152,83 @@ namespace Assets.Scripts.Loaders
 
         public static void LoadShapes(PartListData partListData, ModContext mod = null) // modUuid can be "vanilla"
         {
+            if (partListData == null)
+                return;
+
             if (partListData.PartList != null)
                 Parallel.ForEach(partListData.PartList, partData =>
                 {
-                    var part = new Part(partData, mod);
-                    loadedShapes.TryAdd(partData.Uuid, part);
+                    try
+                    {
+                        var part = new Part(partData, mod);
+                        loadedShapes.TryAdd(partData.Uuid, part);
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(new Exception($"\nCould not load part {partData?.Uuid}", e));
+                    }
                 });
 
-            if (partListData.BlockList != null)
-                Parallel.ForEach(partListData.BlockList, blockData =>
+            LoadBlocks(partListData.BlockList, mod, isWedge: false);
+            LoadBlocks(partListData.WedgeList, mod, isWedge: true);
+        }
+
+        private static void LoadBlocks(List<BlockData> blocks, ModContext mod, bool isWedge)
+        {
+            if (blocks == null)
+                return;
+
+            Parallel.ForEach(blocks, blockData =>
+            {
+                try
                 {
-                    var block = new Block(blockData, mod);
+                    var block = new Block(blockData, mod, isWedge);
                     loadedShapes.TryAdd(blockData.Uuid, block);
-                });
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(new Exception($"\nCould not load block {blockData?.Uuid}", e));
+                }
+            });
         }
 
         public static void LoadLanguageFiles(string languageFolderPath)
         {
-            try
+            foreach (string language in new[] { "Chinese", "English" })
             {
-                // Debug.Log($"Loading Language files {DateTime.Now:O}"); too much logging
-                languageFolderPath = Path.Combine(languageFolderPath, "English");
-                languageFolderPath = PathLookup.Transform(languageFolderPath);
-                if (!Directory.Exists(languageFolderPath))
-                    return;
+                string folder = PathLookup.Transform(Path.Combine(languageFolderPath, language));
+                if (!Directory.Exists(folder))
+                    continue;
 
-                foreach(string languageFile in Directory.GetFiles(languageFolderPath))
+                foreach (string languageFile in Directory.GetFiles(folder, "*.json"))
                 {
-                    if (Path.GetExtension(languageFile).ToLower() != ".json" || !languageFile.ToLower().Contains("inventory"))
+                    if (Path.GetFileName(languageFile).IndexOf("inventory", StringComparison.OrdinalIgnoreCase) < 0)
                         continue;
 
-                    string text = File.ReadAllText(languageFile);
-                    LanguageData languageData = JsonConvert.DeserializeObject<LanguageData>(text);
-
-                    if (languageData == null)
-                        continue;
-                    foreach(var languageKV in languageData)
+                    try
                     {
-                        string key = languageKV.Key;
-                        var translation = languageKV.Value;
-                        translations.TryAdd(key, translation);
-                        Shape shape = loadedShapes.FirstOrDefault(shapeKV => shapeKV.Key == key).Value;
-                        if (shape != null)
+                        LanguageData items = JsonConvert.DeserializeObject<LanguageData>(File.ReadAllText(languageFile));
+                        if (items == null)
+                            continue;
+                        foreach (var item in items)
                         {
-                            shape.translation = translation;
+                            if (string.IsNullOrWhiteSpace(item.Value?.Title))
+                                continue;
+                            if (loadedShapes.TryGetValue(item.Key, out Shape shape))
+                                shape.AddTranslation(language == "English", item.Value);
                         }
                     }
+                    catch (Exception error)
+                    {
+                        Debug.LogWarning($"Could not read part names from {languageFile}: {error.Message}");
+                    }
                 }
-            } 
-            catch (Exception e)
-            {
-                Debug.LogException(new Exception($"\nCould not load translation data in {languageFolderPath}", e));
             }
         }
 
+
+        internal static bool IsKnownShape(string uuid) => !string.IsNullOrEmpty(uuid) &&
+            loadedShapes.TryGetValue(uuid, out Shape shape) && !shape.IsPlaceholder;
 
         public static Shape GetShape(Child child)
         {

@@ -11,6 +11,7 @@ namespace Assets.Scripts.Model.BlueprintObject
         public int Id { get; set; }
         public ChildScript childA { get; set; }
         public ChildScript childB { get; set; }
+        internal Data.Joint SourceJoint { get; set; }
 
 
         [ContextMenu("rotation")]
@@ -56,36 +57,58 @@ namespace Assets.Scripts.Model.BlueprintObject
             return offset;
         }
 
-        internal Data.Joint ToBlueprintData(List<BodyScript> bodies) // z is up
+        internal Data.Joint ToBlueprintData(IReadOnlyDictionary<ChildScript, int> indices) // z is up
         {
-            Data.PartData partData = (this.shape as Part).partData;
-
-            List<ChildScript> childScripts = bodies.SelectMany(bodyScript => bodyScript.Childs).ToList();
+            Data.PartData partData = (shape as Part)?.partData;
 
             (int x, int y, int z) = this.GetBlueprintPosition();
 
             (int xaxis, int zaxis) = this.GetBlueprintRotation();
 
-            var zAbs = Math.Abs(zaxis);
-            var zSign = Math.Sign(zaxis);
-            int jointLength = partData.Bearing != null ? 0 : Mathf.RoundToInt(gameObject.GetComponent<BoxCollider>().size.y) * zSign;
-            (int offsetx, int offsety, int offsetz) = (zAbs == 1 ? jointLength : 0, zAbs == 2 ? jointLength : 0, zAbs == 3 ? jointLength : 0);
-
-
+            Data.Pos posA = new Data.Pos { X = x, Y = y, Z = z, AdditionalData = SourceJoint?.PosA?.AdditionalData };
+            bool originalRotation = SourceJoint != null && xaxis == SourceJoint.XaxisA && zaxis == SourceJoint.ZaxisA;
+            Data.Pos posB = null;
+            if (originalRotation)
+            {
+                if (SourceJoint.PosB != null && (childB != null || SourceJoint.ChildB == -1))
+                {
+                    // The two sides of a saved joint can have different orientations and anchors.
+                    posB = new Data.Pos
+                    {
+                        X = SourceJoint.PosB.X + x - SourceJoint.PosA.X,
+                        Y = SourceJoint.PosB.Y + y - SourceJoint.PosA.Y,
+                        Z = SourceJoint.PosB.Z + z - SourceJoint.PosA.Z,
+                        AdditionalData = SourceJoint.PosB.AdditionalData
+                    };
+                }
+            }
+            else if (childB != null)
+            {
+                int axis = Math.Abs(zaxis);
+                int offset = partData?.Bearing != null ? 0 : Mathf.RoundToInt(GetComponent<BoxCollider>().size.y) * Math.Sign(zaxis);
+                posB = new Data.Pos
+                {
+                    X = x + (axis == 1 ? offset : 0),
+                    Y = y + (axis == 2 ? offset : 0),
+                    Z = z + (axis == 3 ? offset : 0),
+                    AdditionalData = SourceJoint?.PosB?.AdditionalData
+                };
+            }
             Data.Joint joint = new Data.Joint()
             {
-                ChildA = childScripts.IndexOf(this.childA),
-                ChildB = this.childB == null ? -1 : childScripts.IndexOf(this.childB),
+                ChildA = childA != null && indices.TryGetValue(childA, out int a) ? a : -1,
+                ChildB = childB != null && indices.TryGetValue(childB, out int b) ? b : -1,
                 Color = this.GetColorStr(),
                 Controller = this.Controller,
                 Id = this.Id,
-                ShapeId = partData.Uuid,
-                PosA = new Data.Pos() { X = x, Y = y, Z = z},
-                PosB = this.childB == null ? null : new Data.Pos() { X = x + offsetx, Y = y + offsety, Z = z + offsetz },
+                ShapeId = partData?.Uuid ?? SourceJoint?.ShapeId,
+                PosA = posA,
+                PosB = posB,
                 XaxisA = xaxis,
-                XaxisB = xaxis,
+                XaxisB = originalRotation ? SourceJoint.XaxisB : xaxis,
                 ZaxisA = zaxis,
-                ZaxisB = zaxis
+                ZaxisB = originalRotation ? SourceJoint.ZaxisB : zaxis,
+                AdditionalData = SourceJoint?.AdditionalData
             };
 
             return joint;
